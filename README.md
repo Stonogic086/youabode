@@ -9,7 +9,7 @@
 *由你自由筑造，由 ta 自由居住 · `youabode` 取自 `you` + `abode`，意为由你筑造的居所。*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](./LICENSE)
-[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933.svg)](./docs/house-sidecar.md)
+[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933.svg)](./docs/architecture-and-api.md)
 [![Adaption Guide](https://img.shields.io/badge/%E9%80%82%E9%85%8D%E6%8C%87%E5%8D%97-ADAPTION__GUIDE-blue.svg)](./ADAPTION_GUIDE.md)
 
 <br />
@@ -155,30 +155,10 @@
 
 ---
 
-### 给懂行的大佬与插件作者：架构切面速览
+懂行的大佬与插件作者想做深度适配或二次改造，欢迎阅读 [架构与接口切面文档](./docs/architecture-and-api.md)。
 
-「筑由」采用**单一内核、双出口**设计，宿主的 QQ 凭证、白名单、会话路由与消息发送器**全部留在宿主侧**，Sidecar 仅维护空间世界、作息状态机、纯程序烘焙与可视化 WebUI：
-
-- **方式 1：独立 Sidecar** —— 推荐，跨语言通用。本地单进程运行，要求 Node `^22.19.0 || >=24.0.0` 且无额外运行时依赖，暴露 WebUI 与 `/v1/*` HTTP 接口；接口使用 `Authorization: Bearer $HOUSE_API_TOKEN` 鉴权，与 WebUI Cookie 隔离。
-  ```sh
-  # 预先设置 HOUSE_API_TOKEN；数据目录默认 ~/.youabode/data，强制仓外隔离
-  node package/cli.mjs --data-dir "$HOME/.youabode/data" --features cmd,move
-  ```
-- **方式 2：ESM 直接嵌入** —— 适合 TypeScript 宿主深度定制，可直接 `import { HouseCore, HouseStorage, createHouseSidecar } from 'youabode'`，自带完整 `/v1` 类型定义。
-
-#### `/v1/*` 核心接口切面一览
-
-| 端点 | 对应能力 | 一句话说明 |
-|---|---|---|
-| `GET /v1/meta` | 基础握手 | 读取协议版本、已启用特性、命令声明与移动工具 Schema |
-| `POST /v1/context` | 空间与作息注入 | 发模前拉取烘焙后的全屋骨架与当前状态，支持 `split` / `singleTurn` 布局 |
-| `POST /v1/ingress` | `/状态` 0 消耗查岗 | 命中 `/状态` 时直接返回确定性文案并阻断后续 LLM 调用 |
-| `POST /v1/move` | AI 自主移动 | 代理模型调用 `position_move`，服务端内置跨重启幂等去重 |
-| `POST /v1/complete` | 增量事件 & 装修 Diff | 仅在宿主确认本轮回复已持久化后提交回执，推进增量事件与顺延计时 |
-| `GET /v1/assets/{id}` | 平面图 PNG | 携带 Bearer 拉取最新渲染的 L3 平面图，用于发图或视觉输入 |
-
-- 完整适配指南与主流平台专项卡，涵盖 AstrBot、MaiBot、`@xmanrui/dsh-im`、`luyanci/dsh-im`：[ADAPTION_GUIDE.md](./ADAPTION_GUIDE.md)
-- Sidecar 独立启动、环境变量、重试幂等与 ESM 嵌入说明：[docs/house-sidecar.md](./docs/house-sidecar.md)
+目前各平台 / 插件的适配情况详见：[适配情况文档](./docs/adaption-status.md)（虽然里面现在还是空的）。
+对适配问题，无论您是有建议、疑惑还是明确的方案，都可以直接提交 [Issue](https://github.com/Stonogic086/youabode/issues)！
 
 ---
 
