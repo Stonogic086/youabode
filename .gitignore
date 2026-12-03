@@ -6,6 +6,7 @@ coverage/
 *.tgz
 
 # BEGIN OSS private paths (also enforced against tracked files)
+AGENTS.local.md
 .env*
 *.overlay.json
 .house-data/
