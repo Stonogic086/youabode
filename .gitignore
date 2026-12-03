@@ -1,0 +1,39 @@
+.DS_Store
+node_modules/
+lib/
+.artifacts/
+coverage/
+*.tgz
+
+# BEGIN OSS private paths (also enforced against tracked files)
+.env*
+*.overlay.json
+.house-data/
+**/user_data/house/
+ledgers/
+history/
+wal/
+blueprint_draft.json
+blueprint_published.json
+house_config.json
+draft_blueprint.json
+blueprint.json
+baked_house.json
+l1_history.json
+world_state.json
+recent_activity_log.json
+schedule.json
+active_sessions_index.json
+session_ledger_*.json
+.house-transaction.json
+idempotency*.json
+.session_secret
+.youabode.lock.sqlite
+.youabode.lock.sqlite-*
+# END OSS private paths
+
+# House writes atomic temporary files and may preserve a pre-migration backup.
+*.json.*.tmp
+*.json.bak
+*.json.bak.*.tmp
+.session_secret.*.tmp
