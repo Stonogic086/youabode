@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { bakeHouse } from '../src/house/baker.js'
 import { HouseCore, type HouseCoreEvent } from '../src/house/core.js'
-import { alignSchedule, initialWorld, settleSchedule } from '../src/house/fsm.js'
+import { alignSchedule, initialWorld, nextScheduleDeadline, settleSchedule } from '../src/house/fsm.js'
 import { formatLocalIso } from '../src/house/house-time.js'
 import { newHouseData } from '../src/house/storage.js'
 import { defaultSchedule, reanchorSchedule, slotPlace } from '../src/house/reanchor.js'
@@ -85,7 +85,7 @@ describe('House hard schedule and DND', () => {
     expect(data.recent.entries.map(event => event.summary)).toEqual(['休息'])
   })
 
-  it('settles persisted pending work across midnight and records actual observed time', async () => {
+  it('settles persisted pending work across midnight and records due time', async () => {
     const { core, at, dataDir } = await fixture(time(23, 29))
     await core.recordModelReply('s', time(23, 29))
     at(time(23, 30))
@@ -98,7 +98,107 @@ describe('House hard schedule and DND', () => {
     expect(await resumed.queryStatus()).toMatchObject({ dnd: true, activity: '睡觉' })
     const state = await resumed.state()
     expect(state.worldState?.pendingTransition).toBeNull()
-    expect(Date.parse(state.recentActivityLog.entries.at(-1)!.occurredAt)).toBe(now)
+    expect(Date.parse(state.recentActivityLog.entries.at(-1)!.occurredAt)).toBe(time(23, 34))
+  })
+
+  it('records each missed slot at its own due time across a multi-slot restart', async () => {
+    const bj = (hour: number, minute = 0, day = 1, ms = 0) => Date.UTC(2026, 11, day, hour - 8, minute, 0, ms)
+    const { core, at, dataDir } = await fixture(bj(20, 55))
+    const base = (await core.bootstrap()).schedule!
+    const [day, sleep] = base.slots
+    await core.saveSchedule({
+      expectedUpdatedAt: base.updatedAt,
+      timeZone: 'Asia/Shanghai',
+      slots: [
+        day!,
+        { ...day!, slotId: 'bath', startTime: '21:00', activity: '洗澡', roomId: 'r_19', anchorId: 'shower_1', idleEnterMinutes: 0, forceEnterMinutes: 0 },
+        { ...day!, slotId: 'phone', startTime: '21:20', activity: '刷手机', roomId: 'r_bedroom', anchorId: 'bed_double_1', idleEnterMinutes: 0, forceEnterMinutes: 0 },
+        sleep!,
+      ],
+    })
+    await core.prepareSession('s')
+    await core.stop()
+
+    at(bj(21, 56))
+    const resumed = new HouseCore({ dataDir, now: () => bj(21, 56) })
+    cores.push(resumed)
+    await resumed.start()
+    expect(await resumed.queryStatus()).toMatchObject({ activity: '刷手机', roomName: '卧室', anchorName: '双人床' })
+    const recent = (await resumed.state()).recentActivityLog.entries.slice(-2)
+    expect(recent.map(e => ({ summary: e.summary, ts: Date.parse(e.occurredAt) }))).toEqual([
+      { summary: '洗澡', ts: bj(21, 0) },
+      { summary: '刷手机', ts: bj(21, 20) },
+    ])
+    const peekText = resumed.peek('s').text!
+    expect(peekText).toContain('21:00 在厕所的淋浴间洗澡')
+    expect(peekText).toContain('21:20到现在 在卧室的双人床刷手机')
+    expect(peekText).not.toContain('21:56')
+  })
+
+  it('trims multi-day caught-up slots older than 24h from session ledgers on restart', async () => {
+    const bj = (hour: number, minute = 0, day = 1) => Date.UTC(2026, 11, day, hour - 8, minute)
+    const { core, dataDir } = await fixture(bj(20, 55, 1))
+    const base = (await core.bootstrap()).schedule!
+    const [day, sleep] = base.slots
+    await core.saveSchedule({
+      expectedUpdatedAt: base.updatedAt,
+      timeZone: 'Asia/Shanghai',
+      slots: [
+        day!,
+        { ...day!, slotId: 'bath', startTime: '21:00', activity: '洗澡', roomId: 'r_19', anchorId: 'shower_1', idleEnterMinutes: 0, forceEnterMinutes: 0 },
+        { ...day!, slotId: 'phone', startTime: '21:20', activity: '刷手机', roomId: 'r_bedroom', anchorId: 'bed_double_1', idleEnterMinutes: 0, forceEnterMinutes: 0 },
+        sleep!,
+      ],
+    })
+    await core.prepareSession('s')
+    await core.stop()
+
+    const restartAt = bj(21, 56, 3)
+    const resumed = new HouseCore({ dataDir, now: () => restartAt })
+    cores.push(resumed)
+    await resumed.start()
+    const peekText = resumed.peek('s').text!
+    expect(peekText.startsWith('此前作息与此相同\n')).toBe(true)
+    const ledger = JSON.parse(await readFile(join(dataDir, 'session_ledger_s.json'), 'utf8')) as {
+      entries: Array<{ occurredAt: string; isMuted: boolean }>
+    }
+    const activeEntries = ledger.entries.filter(entry => !entry.isMuted)
+    expect(activeEntries.length).toBeGreaterThan(0)
+    expect(activeEntries.every(entry => restartAt - Date.parse(entry.occurredAt) <= 86_400_000)).toBe(true)
+    const latest = (await resumed.state()).recentActivityLog.entries.at(-1)!
+    expect(Date.parse(latest.occurredAt)).toBe(bj(21, 20, 3))
+  })
+
+  it('does not skip an unsettled slot in nextScheduleDeadline or armTimer when now crosses the start millisecond', async () => {
+    const bj = (hour: number, minute = 0, day = 1, ms = 0) => Date.UTC(2026, 11, day, hour - 8, minute, 0, ms)
+    const { core, at } = await fixture(bj(20, 59))
+    const base = (await core.bootstrap()).schedule!
+    const [day, sleep] = base.slots
+    const bathSlot = { ...day!, slotId: 'bath', startTime: '21:00', activity: '洗澡', roomId: 'r_19', anchorId: 'shower_1', idleEnterMinutes: 0, forceEnterMinutes: 0 }
+    const phoneSlot = { ...day!, slotId: 'phone', startTime: '21:20', activity: '刷手机', roomId: 'r_bedroom', anchorId: 'bed_double_1', idleEnterMinutes: 0, forceEnterMinutes: 0 }
+    const slots = [day!, bathSlot, phoneSlot, sleep!]
+    await core.saveSchedule({ expectedUpdatedAt: base.updatedAt, timeZone: 'Asia/Shanghai', slots })
+
+    const { bakedHouse, schedule } = await core.bootstrap()
+    const data = newHouseData()
+    data.baked = bakedHouse!
+    data.schedule = schedule!
+    data.world = initialWorld(data.baked, bj(20, 59), 'Asia/Shanghai')
+    alignSchedule(data, bj(20, 59), () => {}, false)
+    expect(nextScheduleDeadline(data, bj(21, 0, 1, 2))).toBe(bj(21, 0, 1, 0))
+
+    const switched = new Promise<string>(resolve => {
+      const off = core.subscribe(event => {
+        if (event.type === 'schedule.switched') { off(); resolve(event.data.slotId) }
+      })
+    })
+    at(bj(21, 0, 1, 2))
+    const draft = (await core.getDraft()).blueprint
+    await core.saveDraft({ blueprint: draft, expectedDraftUpdatedAt: null })
+    expect(await switched).toBe('bath')
+    const latest = (await core.state()).recentActivityLog.entries.at(-1)!
+    expect(latest.summary).toBe('洗澡')
+    expect(Date.parse(latest.occurredAt)).toBe(bj(21, 0, 1, 0))
   })
 
   it('preserves manual position on unrelated edits and hot-enters/exits DND immediately', async () => {

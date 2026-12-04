@@ -2,6 +2,7 @@ import type { HouseCommitToken, PositionMoveArgs, PositionMoveResult } from './c
 import { applyReplyTime, settleSchedule, worldStatus, type Emit } from './fsm.js'
 import { commitLedger, pruneLedgers } from './ledger.js'
 import { executePositionMove, rejectedMove } from './position-move.js'
+import { sanitizePromptText } from './settings.js'
 import type { HouseData } from './storage.js'
 import { issueV1Receipt, receiptConflict, repeatableV1Operation, resolveV1Receipt, v1Hash, v1History } from './v1-idempotency.js'
 import {
@@ -28,12 +29,24 @@ export function commitHouseReply(data: HouseData, now: number, emit: Emit, sessi
   return applied
 }
 
+export const HOUSE_MAX_MOVES_PER_TURN = 3
+
+export interface TurnMoveQuota {
+  count(): number
+  record(): void
+}
+
 /** Native sessions and v1 share move behavior; only turn-claim retention differs. */
 export function moveInHouseTurn(data: HouseData, now: number, emit: Emit, sessionId: string,
-  args: PositionMoveArgs, claimTurn: () => boolean): PositionMoveResult {
+  args: PositionMoveArgs, turnQuota: TurnMoveQuota): PositionMoveResult {
   if (!data.config.enabled || !data.world || !data.baked) return rejectedMove('当前没有可使用的房屋图纸')
-  if (!claimTurn()) return rejectedMove('这一轮已经用过 position_move，等下一轮再移动吧')
-  return executePositionMove(data, now, sessionId, args, emit)
+  const isHelpQuery = !sanitizePromptText(args.room ?? '') && !sanitizePromptText(args.anchor ?? '') && !sanitizePromptText(args.activity ?? '')
+  if (!isHelpQuery && turnQuota.count() >= HOUSE_MAX_MOVES_PER_TURN) {
+    return rejectedMove(`这一轮已经用满 ${HOUSE_MAX_MOVES_PER_TURN} 次 position_move，等下一轮再移动吧`)
+  }
+  const result = executePositionMove(data, now, sessionId, args, emit)
+  if (result.ok && result.moveType !== 'help') turnQuota.record()
+  return result
 }
 
 function ingressDecision(data: HouseData, input: HouseV1IngressRequest): HouseV1IngressResponse {
@@ -81,10 +94,9 @@ export function executeV1Command(data: HouseData, now: number, emit: Emit, cmd: 
     settle()
     const turn = v1Hash([session, cmd.input.turnId])
     let claimedTurn: string | undefined
-    const result = moveInHouseTurn(data, now, emit, session, cmd.input.args, () => {
-      if (history.results.some(row => row.claimedTurn === turn)) return false
-      claimedTurn = turn
-      return true
+    const result = moveInHouseTurn(data, now, emit, session, cmd.input.args, {
+      count: () => history.results.reduce((total, row) => total + Number(row.claimedTurn === turn), 0),
+      record: () => { claimedTurn = turn },
     })
     return { response: { ...result, moveType: moveTypes[result.moveType] }, ...(claimedTurn && { claimedTurn }) }
   })

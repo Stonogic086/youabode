@@ -15,12 +15,18 @@ it('executes a burst of identical move calls once and returns the original resul
   expect(await okJson(f.machine('move', replay))).toEqual(responses[0])
   expect((await f.machine('move', { ...body, args: { activity: '去散步' } })).status).toBe(409)
   expect((await f.machine('move', { ...body, turnId: 'different-turn' })).status).toBe(409)
-  expect(await okJson(f.machine('move', { ...body, callId: 'another-call' }))).toMatchObject({ ok: false, moveType: 'rejected' })
-  expect(await moves()).toHaveLength(1)
+  expect(await okJson(f.machine('move', { ...body, callId: 'help-call', args: {} }))).toMatchObject({ ok: true, moveType: 'help' })
+  expect(await okJson(f.machine('move', { ...body, callId: 'invalid-call', args: { room: '月亮', activity: '看书' } }))).toMatchObject({ ok: false, moveType: 'rejected' })
+  expect(await okJson(f.machine('move', { ...body, callId: 'call-2', args: { room: '客厅', activity: '喝水' } }))).toMatchObject({ ok: true, moveType: 'room_change' })
+  expect(await okJson(f.machine('move', { ...body, callId: 'call-3', args: { activity: '休息' } }))).toMatchObject({ ok: true, moveType: 'activity' })
+  await f.restart()
+  expect(await okJson(f.machine('move', { ...body, callId: 'call-4', args: { room: '卧室', activity: '躺下' } }))).toMatchObject({ ok: false, moveType: 'rejected' })
+  expect(await okJson(f.machine('move', { ...body, callId: 'help-after-limit', args: {} }))).toMatchObject({ ok: true, moveType: 'help' })
+  expect(await moves()).toHaveLength(3)
   expect((await okJson(f.machine('meta'))).published).toBe(true)
   // Same strings in a distinct group are a new key, not a cached response or conflict.
   expect(await okJson(f.machine('move', { ...body, scope: group, args: { activity: '喝茶' } }))).toMatchObject({ ok: true })
-  expect((await moves()).map(e => e.summary)).toEqual(['看云', '喝茶'])
+  expect((await moves()).map(e => e.summary)).toEqual(['看云', '喝水', '休息', '喝茶'])
 })
 
 it('preserves unacknowledged deltas, commits only the frozen prefix, and replays a completed ack after restart', async () => {

@@ -83,15 +83,15 @@ interface HouseActivity {
   recentSummary?: string
 }
 
-export function recordHouseEvent(data: HouseData, now: number, event: HouseActivity): void {
+export function recordHouseEvent(data: HouseData, now: number, event: HouseActivity, occurredAtMs = now): void {
   pruneLedgers(data, now)
   const seq = ++data.index.globalSeq
-  const occurredAt = formatLocalIso(now, resolveHouseTimeZone(data.schedule?.timeZone))
+  const occurredAt = formatLocalIso(occurredAtMs, resolveHouseTimeZone(data.schedule?.timeZone))
   const note = event.note ? sanitizePromptText(event.note) : ''
   for (const [id, ledger] of data.ledgers) {
     if (event.kind === 'move' && event.anchor && event.room) {
       const prior = ledger.entries.findLast(entry => entry.room !== null)
-      if (prior?.room === event.room && prior.anchor === null && !prior.wakePrefix && now - Date.parse(prior.occurredAt) < movementMergeMs) {
+      if (prior?.room === event.room && prior.anchor === null && !prior.wakePrefix && occurredAtMs - Date.parse(prior.occurredAt) < movementMergeMs) {
         prior.isMuted = true
       }
     }

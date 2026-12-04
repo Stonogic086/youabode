@@ -73,7 +73,7 @@ export function applySlotState(data: HouseData, slot: ScheduleSlot, place: Place
   if (previous !== slot.slotId) emit({ type: 'schedule.switched', data: { slotId: slot.slotId } })
 }
 
-function enterSlot(data: HouseData, slot: ScheduleSlot, now: number, emit: Emit, log: boolean): void {
+function enterSlot(data: HouseData, slot: ScheduleSlot, now: number, emit: Emit, log: boolean, occurredAtMs = now): void {
   const world = data.world!, baked = data.baked!, source = currentPlace(world), target = slotPlace(baked, slot)
   const wasAsleep = world.agent.isSleep
   applySlotState(data, slot, routeTo(baked, source, target).blockedReason ? source : target, emit)
@@ -81,7 +81,7 @@ function enterSlot(data: HouseData, slot: ScheduleSlot, now: number, emit: Emit,
     const slotNote = slot.note ? sanitizePromptText(slot.note) : ''
     recordHouseEvent(data, now, { kind: 'schedule', activity: world.agent.currentActivity,
       room: world.agent.currentRoomName, anchor: world.agent.currentAnchorName, wakePrefix: wasAsleep && !slot.isSleep,
-      ...(slotNote && { note: slotNote }) })
+      ...(slotNote && { note: slotNote }) }, occurredAtMs)
   }
 }
 
@@ -117,7 +117,7 @@ function makePending(
     forceDeadlineAt: formatLocalIso(force, timeZone), hintInjectedSessions: [] }
 }
 
-function recoverWake(data: HouseData, pending: PendingTransition, now: number, emit: Emit): void {
+function recoverWake(data: HouseData, pending: PendingTransition, now: number, emit: Emit, occurredAtMs = now): void {
   const world = data.world!, baked = data.baked!, source = currentPlace(world)
   const same = source.roomId === pending.originRoomId && source.anchorId === pending.originAnchorId
   const target = { roomId: pending.targetRoomId, anchorId: pending.targetAnchorId }
@@ -133,23 +133,24 @@ function recoverWake(data: HouseData, pending: PendingTransition, now: number, e
     : (returned ? 'recoverActivityReturn' : 'recoverActivityInPlace')
   const text = renderHouseTemplate(data.config, key, { 活动: pending.targetActivity, 原房间: world.agent.currentRoomName,
     原落脚点: world.agent.currentAnchorName ? '的' + world.agent.currentAnchorName : '' })
-  recordHouseEvent(data, now, { kind: 'recover', activity: text, room: null, anchor: null })
+  recordHouseEvent(data, now, { kind: 'recover', activity: text, room: null, anchor: null }, occurredAtMs)
 }
 
-function settlePending(data: HouseData, until: number, next: Occurrence | undefined, observedAt: number, emit: Emit): void {
+function settlePending(data: HouseData, now: number, next: Occurrence | undefined, emit: Emit): void {
   const world = data.world!, pending = world.pendingTransition
   if (!pending) return
   const due = minDeadline(pending)
-  if (next && next.start <= until && next.start <= due) {
+  if (next && next.start <= now && next.start <= due) {
     world.pendingTransition = null
     if (pending.kind === 'force_wake_window' && !next.slot.dnd) setDnd(world, false, emit)
     return
   }
-  if (due > until) return
+  if (due > now) return
   const slot = data.schedule?.slots.find(item => item.slotId === pending.targetSlotId)
   if (!slot) { world.pendingTransition = null; return }
-  if (pending.kind === 'force_wake_window') recoverWake(data, pending, observedAt, emit)
-  else enterSlot(data, slot, observedAt, emit, true)
+  const eventAt = Number.isFinite(due) ? Math.min(due, now) : now
+  if (pending.kind === 'force_wake_window') recoverWake(data, pending, now, emit, eventAt)
+  else enterSlot(data, slot, now, emit, true, eventAt)
 }
 
 export function settleSchedule(data: HouseData, now: number, emit: Emit): void {
@@ -168,7 +169,7 @@ export function settleSchedule(data: HouseData, now: number, emit: Emit): void {
     world.scheduleCursorAt = formatLocalIso(cursor, tz)
   }
   const upcoming = timeline.filter(item => item.start > cursor)
-  settlePending(data, now, upcoming[0], now, emit)
+  settlePending(data, now, upcoming[0], emit)
   for (const [index, occurrence] of upcoming.entries()) {
     if (occurrence.start > now) break
     const next = upcoming[index + 1]
@@ -177,15 +178,18 @@ export function settleSchedule(data: HouseData, now: number, emit: Emit): void {
     const transition = makePending(world, baked, slot, start, 'schedule_transition', tz)
     const due = minDeadline(transition)
     if (next && due >= next.start && next.start <= now) continue
-    if (due <= now) enterSlot(data, slot, now, emit, true)
-    else world.pendingTransition = transition
+    if (due <= now) {
+      const eventAt = Number.isFinite(due) ? Math.min(due, now) : now
+      enterSlot(data, slot, now, emit, true, eventAt)
+    } else world.pendingTransition = transition
   }
 }
 
 export function nextScheduleDeadline(data: HouseData, now: number): number {
   if (!data.world || !data.schedule) return Infinity
   const cursor = at(data.world.scheduleCursorAt)
-  const next = occurrences(data.schedule.slots, now, 1, houseTimeZone(data)).find(item => item.start > cursor && item.start > now)?.start ?? Infinity
+  const next = occurrences(data.schedule.slots, now, 1, houseTimeZone(data))
+    .find(item => (Number.isFinite(cursor) ? item.start > cursor : item.start > now))?.start ?? Infinity
   return Math.min(next, data.world.pendingTransition ? minDeadline(data.world.pendingTransition) : Infinity)
 }
 

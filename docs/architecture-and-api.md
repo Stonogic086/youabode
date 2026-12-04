@@ -134,7 +134,7 @@ import {
   - `mode: "delta"`：读取该 `scope` 账本未读 `[事件]` 与装修 Diff 并签发一次性 `receipt`；**调用本身不推进游标**，推理失败无需回滚。
   - `layout: "singleTurn"`：适用于无独立系统提示词入口的宿主——`systemBlock` 置空，首段精简 L1 概览（若用户覆盖了 L1 则保留自定义全文）自动拼入 `turnBlock` 头部。
 - **`POST /v1/ingress`**：宿主上报 `shape`（`plain` / `addressedPlain` / `other`）与 `addressed`。仅 `plain` 或 `addressedPlain && addressed` 且文本精确为 `/状态` 时返回 `decision: "reply"` 阻断 LLM；`/强制唤醒` 返回未启用提示；其余一律 `pass`。
-- **`POST /v1/move`**：模型 Tool Schema 仅含 `{ room?, anchor?, activity? }`，**严禁暴露 `scope`/`turnId`/`callId` 给模型**。空参数返回 `moveType: "help"`；同一 `(scope, turnId)` 每轮最多成功移动 1 次，超限返回 `rejected`。
+- **`POST /v1/move`**：模型 Tool Schema 仅含 `{ room?, anchor?, activity? }`，**严禁暴露 `scope`/`turnId`/`callId` 给模型**。空参数返回 `moveType: "help"`；同一 `(scope, turnId)` 每轮最多成功移动 3 次（空参数查询与校验失败不计次），超限返回 `rejected`。
 - **持久化幂等与回执窗口（`v1-idempotency.ts`）**：
   - `move` / `ingress` 原响应落盘至 `idempotency.v1.json`，保留 **7 天**，共用 **2,048 条**窗口，按 `(tokenId, scope, op, callId/eventId)` 去重；同 ID 改参数返回 `409 idempotency_conflict`。
   - `delta` 的 `receipt` 独立占 **2,048 条**窗口，有效 **15 分钟**，容忍客户端 `completedAt` ±5 分钟时钟偏移，且绑定 `(session, turnId, seenRevision, ledgerGeneration)`；过期、图纸重发布或代次变化均返回 `409 invalid_receipt`（直接下轮重拉上下文，切勿伪造回执）。
@@ -155,7 +155,7 @@ import {
 2. **鉴权隔离**：无 Token 调 `/v1/meta` 返回 `401`；带 Bearer 调 `/api/house/state` 返回 `403`。
 3. **L0 无污染注入**：对话询问“你现在在哪个房间、屋里有什么”回答准确；确认临时 `turnBlock` **不会**重复写入永久历史。
 4. **L1-Cmd 0 消耗阻断**（若启用 `cmd`）：发送 `/状态` 秒回当前位置与活动且 LLM 调用数增加 **0**；带图/引用消息上报 `shape: "other"` 不被误截；同 `eventId` 重试返回一致。
-5. **L1-Move 幂等联动**（若启用 `move`）：触发移动后 WebUI 头像与右侧动态实时更新；重启 Sidecar 用同 `callId` 重放返回原响应，同 `turnId` 换新 `callId` 二次调用被拒。
+5. **L1-Move 幂等联动**（若启用 `move`）：触发移动后 WebUI 头像与右侧动态实时更新；重启 Sidecar 用同 `callId` 重放返回原响应，同 `turnId` 累计成功移动达 3 次后换新 `callId` 继续移动被拒（空参数查询与失败调用不计次）。
 6. **L1-Delta 事务一致**（若启用 `delta`）：不调 `/v1/complete` 时重复拉取仍见同批未读事件；提交后游标推进；WebUI 改家具并重新发布后，下轮自动收到 `你的房屋被重新装修了：...`。
 
 ---

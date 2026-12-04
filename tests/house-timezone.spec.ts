@@ -116,8 +116,8 @@ describe('House explicit IANA timeZone support', () => {
       entries: Array<{ occurredAt: string; timeStr: string }>
     }
     expect(ledgerRaw.entries.at(-1)).toMatchObject({
-      occurredAt: '2026-12-01T23:55:00.000+08:00',
-      timeStr: '23:55',
+      occurredAt: '2026-12-01T23:34:00.000+08:00',
+      timeStr: '23:34',
     })
 
     // Even a reply just before 08:00 does not delay the default 0/0 awake slot.

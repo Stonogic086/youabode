@@ -34,7 +34,7 @@ export class HouseCore {
   private readonly storage: HouseStorage
   private readonly now: () => number
   private readonly listeners = new Set<(event: HouseCoreEvent) => void>()
-  private readonly usedTurns = new Map<string, Set<string>>()
+  private readonly usedTurns = new Map<string, Map<string, number>>()
   private timer?: ReturnType<typeof setTimeout>
   private started = false
 
@@ -198,14 +198,15 @@ export class HouseCore {
   }
 
   positionMove(sessionId: string, turnId: string | number, args: PositionMoveArgs): Promise<PositionMoveResult> {
-    return this.run((data, now, emit) => moveInHouseTurn(data, now, emit, sessionId, args, () => {
-      const key = String(turnId)
-      const turns = this.usedTurns.get(sessionId) ?? new Set<string>()
-      if (turns.has(key)) return false
-      turns.add(key)
-      this.usedTurns.set(sessionId, turns)
-      if (turns.size > 256) turns.delete(turns.values().next().value!)
-      return true
+    return this.run((data, now, emit) => moveInHouseTurn(data, now, emit, sessionId, args, {
+      count: () => this.usedTurns.get(sessionId)?.get(String(turnId)) ?? 0,
+      record: () => {
+        const key = String(turnId)
+        const turns = this.usedTurns.get(sessionId) ?? new Map<string, number>()
+        turns.set(key, (turns.get(key) ?? 0) + 1)
+        this.usedTurns.set(sessionId, turns)
+        if (turns.size > 256) turns.delete(turns.keys().next().value!)
+      },
     }))
   }
 

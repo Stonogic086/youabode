@@ -39,24 +39,25 @@ async function consume(core: HouseCore, id: string, now: number): Promise<string
 }
 
 describe('House ledger and position_move', () => {
-  it('runs position_move help, validation, place and activity branches, limiting each turn', async () => {
+  it('runs position_move help, validation, place and activity branches, allowing 3 valid moves per turn without counting help or failures', async () => {
     const { core } = await fixture()
     const move = core.positionMove.bind(core, 's')
     expect(await move(1, {})).toMatchObject({ ok: true, moveType: 'help', feedbackText: expect.stringContaining('客厅') })
-    expect(await move(1, { activity: '发呆' })).toMatchObject({ ok: false, feedbackText: expect.stringContaining('这一轮') })
-    expect(await move(2, { room: '卧室' })).toMatchObject({ ok: false, feedbackText: expect.stringContaining('活动') })
-    expect(await move(3, { room: '月亮', activity: '看书' })).toMatchObject({ ok: false, feedbackText: expect.stringContaining('月亮') })
-    expect(await move(4, { anchor: '飞船', activity: '发呆' })).toMatchObject({ ok: false, feedbackText: expect.stringContaining('飞船') })
-    expect(await move(5, { room: '卧室', activity: '进屋' })).toMatchObject({ ok: true, moveType: 'crossRoom' })
-    expect(await move(6, { room: '卧室', activity: '走走' })).toMatchObject({ ok: true, moveType: 'sameRoom' })
-    expect(await move(7, { anchor: '双人床', activity: '看书' })).toMatchObject({ ok: true, moveType: 'sameRoomToAnchor', feedbackText: expect.stringContaining('双人床') })
-    expect(await move(8, { room: '客厅', anchor: '三人沙发', activity: '阅读' })).toMatchObject({ ok: true, moveType: 'crossRoomToAnchor', feedbackText: expect.stringContaining('\n') })
-    expect(await move(9, { activity: '整理' })).toMatchObject({ ok: true, moveType: 'activity' })
+    expect(await move(1, { room: '卧室' })).toMatchObject({ ok: false, moveType: 'rejected', feedbackText: expect.stringContaining('活动') })
+    expect(await move(1, { room: '月亮', activity: '看书' })).toMatchObject({ ok: false, moveType: 'rejected', feedbackText: expect.stringContaining('月亮') })
+    expect(await move(1, { anchor: '飞船', activity: '发呆' })).toMatchObject({ ok: false, moveType: 'rejected', feedbackText: expect.stringContaining('飞船') })
+    expect(await move(1, { room: '卧室', activity: '进屋' })).toMatchObject({ ok: true, moveType: 'crossRoom' })
+    expect(await move(1, { room: '卧室', activity: '走走' })).toMatchObject({ ok: true, moveType: 'sameRoom' })
+    expect(await move(1, { anchor: '双人床', activity: '看书' })).toMatchObject({ ok: true, moveType: 'sameRoomToAnchor', feedbackText: expect.stringContaining('双人床') })
+    expect(await move(1, { activity: '发呆' })).toMatchObject({ ok: false, moveType: 'rejected', feedbackText: expect.stringContaining('这一轮') })
+    expect(await move(1, {})).toMatchObject({ ok: true, moveType: 'help', feedbackText: expect.stringContaining('客厅') })
+    expect(await move(2, { room: '客厅', anchor: '三人沙发', activity: '阅读' })).toMatchObject({ ok: true, moveType: 'crossRoomToAnchor', feedbackText: expect.stringContaining('\n') })
+    expect(await move(3, { activity: '整理' })).toMatchObject({ ok: true, moveType: 'activity' })
     expect(await core.queryStatus()).toMatchObject({ activity: '整理', anchorName: '三人沙发' })
     // Resuming the scheduled activity leaves the living-room sofa for the first room's floor.
     const firstRoom = Object.values((await core.bootstrap()).bakedHouse!.rooms)[0]!
     expect(firstRoom.name).not.toBe('客厅')
-    expect(await move(10, { activity: '发呆' })).toMatchObject({ ok: true, moveType: 'crossRoom' })
+    expect(await move(4, { activity: '发呆' })).toMatchObject({ ok: true, moveType: 'crossRoom' })
     expect(await core.queryStatus()).toMatchObject({ activity: '发呆', roomName: firstRoom.name, anchorName: null })
   })
 
