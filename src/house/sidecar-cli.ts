@@ -23,7 +23,7 @@ async function main() {
   --port PORT           HOUSE_PORT           Default: ${HOUSE_DEFAULT_WEB_UI.port}; 0 chooses a free port
   --token TOKEN         HOUSE_API_TOKEN      Required; prefer the environment variable
   --webui-password PW   HOUSE_WEBUI_PASSWORD Required for remote editor access
-  --features LIST       HOUSE_FEATURES       cmd,move (default); delta,assets opt-in; empty for L0`)
+  --features LIST       HOUSE_FEATURES       cmd,move (default); delta,assets,l2 opt-in; empty for L0`)
     return
   }
   const env = process.env

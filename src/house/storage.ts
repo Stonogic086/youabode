@@ -8,6 +8,7 @@ import { isValidTimeZone } from './house-time.js'
 import { resolveHouseSettings, type HouseSettingsPatch } from './settings.js'
 import { HOUSE_SCHEMA_VERSION as v } from './types.js'
 import type { BakedHouse, Blueprint, DiffFingerprint, HouseConfig, RecentActivityLog, Schedule, SessionLedger, WorldState } from './types.js'
+import type { HouseV1L2Data } from './v1-l2-mailbox.js'
 import type { HouseV1History } from './v1-idempotency.js'
 
 export interface RuntimeWorld extends WorldState { scheduleCursorAt?: string }
@@ -32,12 +33,14 @@ export interface HouseData {
   index: SessionIndex
   ledgers: Map<string, SessionLedger>
   idempotency: HouseV1History | null
+  l2Mailbox: HouseV1L2Data | null
 }
 
 const files = {
   config: 'house_config.json', draft: 'draft_blueprint.json', blueprint: 'blueprint.json', baked: 'baked_house.json',
   history: 'l1_history.json', world: 'world_state.json', recent: 'recent_activity_log.json',
   schedule: 'schedule.json', index: 'active_sessions_index.json', idempotency: 'idempotency.v1.json',
+  l2Mailbox: 'mailbox.v1.json',
 } as const
 const journalName = '.house-transaction.json'
 const documentNames = new Set<string>(Object.values(files))
@@ -57,7 +60,7 @@ export function newHouseData(config?: HouseSettingsPatch): HouseData {
   return { config: resolveHouseSettings(config), draft: null, blueprint: null, baked: null,
     history: { schemaVersion: v, maxEntries: 5, snapshots: [] }, world: null,
     recent: { schemaVersion: v, entries: [] }, schedule: null,
-    index: { schemaVersion: v, globalSeq: 0, sessions: {} }, ledgers: new Map(), idempotency: null }
+    index: { schemaVersion: v, globalSeq: 0, sessions: {} }, ledgers: new Map(), idempotency: null, l2Mailbox: null }
 }
 
 async function atomicWrite(path: string, body: string): Promise<void> {
@@ -138,6 +141,7 @@ export class HouseStorage {
     }
     data.index = await this.read<SessionIndex>(files.index) ?? data.index
     data.idempotency = await this.read<HouseV1History>(files.idempotency)
+    data.l2Mailbox = await this.read<HouseV1L2Data>(files.l2Mailbox)
     for (const id of Object.keys(data.index.sessions)) {
       const ledger = await this.read<SessionLedger>(ledgerName(id))
       if (ledger?.sessionId === id) data.ledgers.set(id, ledger)

@@ -2,9 +2,10 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { HouseCore } from './core.js'
 import { createHouseV1Assets } from './v1-assets.js'
+import { dispatchV1L2 } from './v1-l2-routes.js'
 import { v1Hash } from './v1-idempotency.js'
 import {
-  HOUSE_V1_COMMANDS, HOUSE_V1_INPUTS, HOUSE_V1_SNAPSHOT_DEFAULTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath,
+  HOUSE_V1_COMMANDS, HOUSE_V1_INPUTS, HOUSE_V1_SNAPSHOT_DEFAULTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath, isV1L2Route,
   type HouseV1ContextResponse, type HouseV1Features, type HouseV1MetaResponse,
 } from './v1-protocol.js'
 
@@ -53,7 +54,7 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
       const path = req.url?.split('?', 1)[0] ?? ''
       const route = houseV1RoutePath(path)
       if (route === '/v1/unknown') throw new HouseV1Error(404, 'not_found')
-      const method = route === '/v1/meta' || route === '/v1/events' || route === '/v1/assets/:id' ? 'GET' : 'POST'
+      const method = route === '/v1/meta' || route === '/v1/events' || route === '/v1/assets/:id' || route === '/v1/l2/ready' ? 'GET' : 'POST'
       if (req.method !== method) {
         res.setHeader('Allow', method)
         throw new HouseV1Error(405, 'method_not_allowed')
@@ -74,6 +75,10 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
       }
       if ((route === '/v1/move' && !features.move) || (route === '/v1/ingress' && !features.cmd)
         || (route === '/v1/complete' && !features.delta)) throw forbidden()
+      if (isV1L2Route(route)) {
+        if (!features.l2) throw forbidden()
+        return sendV1Json(res, await dispatchV1L2(core, route, tokenId, method === 'GET' ? null : await v1Body(req), onScope))
+      }
       const body = await v1Body(req)
       const parse = <T extends { scope: string }>(validate: (body: unknown) => T): { input: T; session: string } => {
         const input = validate(body)

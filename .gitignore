@@ -28,6 +28,7 @@ active_sessions_index.json
 session_ledger_*.json
 .house-transaction.json
 idempotency*.json
+mailbox.v1.json
 .session_secret
 .youabode.lock.sqlite
 .youabode.lock.sqlite-*

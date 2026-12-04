@@ -226,7 +226,8 @@ function wakeSuffix(data: HouseData, slot: ScheduleSlot, now: number): string {
   return renderHouseTemplate(data.config, key, { 活动: sanitizePromptText(slot.activity), N: String(Math.max(1, Math.round((since ? elapsed : remaining) / minute))) })
 }
 
-export function forceWake(data: HouseData, now: number, sessionId: string, callerDisplayName: string, emit: Emit): HouseForceWakeResult {
+export function forceWake(data: HouseData, now: number, sessionId: string, callerDisplayName: string, emit: Emit,
+  onCallerText?: (text: string) => void): HouseForceWakeResult {
   if (!data.config.enabled) return { triggered: false, message: '房屋模块已停用，无需唤醒' }
   const world = data.world, baked = data.baked, slot = activeScheduleSlot(data)
   if (!world || !baked || !slot || !world.agent.dnd || world.pendingTransition?.kind === 'force_wake_window') {
@@ -242,9 +243,11 @@ export function forceWake(data: HouseData, now: number, sessionId: string, calle
   const text = (caller: boolean) => renderHouseTemplate(data.config,
     asleep ? (caller ? 'wakeSleepCaller' : 'wakeSleepOther') : (caller ? 'wakeActivityCaller' : 'wakeActivityOther'),
     { 活动: activity, 唤醒者: caller ? sanitizePromptText(callerDisplayName) : '另有他人', 时间后缀: suffix })
+  const callerText = text(true)
+  onCallerText?.(callerText)
   registerSession(data, sessionId, now)
   recordHouseEvent(data, now, { kind: 'wake', room: null, anchor: null, activity: text(false),
-    privateText: { sessionId, text: text(true) }, recentSummary: '紧急唤醒' })
+    privateText: { sessionId, text: callerText }, recentSummary: '紧急唤醒' })
   return { triggered: true }
 }
 

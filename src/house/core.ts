@@ -22,6 +22,8 @@ import {
   blueprintBootstrap, blueprintDraft, makeTemplates, preparePublication, publishBlueprint, putBakedPrompts, putDraft, putSchedule, stateSnapshot,
 } from './core-blueprints.js'
 import type { HouseConfig } from './types.js'
+import { executeV1L2, listV1L2Ready, readV1L2State, type HouseV1L2Command } from './v1-l2-operations.js'
+import { nextV1L2Expiry, pruneV1L2 } from './v1-l2-mailbox.js'
 import { renderFrozenContext, type FrozenHouseContext, type V1ContextOptions } from './v1-context.js'
 import { commitHouseReply, executeV1Command, moveInHouseTurn, type HouseV1Command } from './v1-operations.js'
 
@@ -51,6 +53,7 @@ export class HouseCore {
       try {
         const now = this.now()
         await this.apply((data, emit) => {
+          pruneV1L2(data, now)
           this.applyConfig(data, this.storage.initialConfig(), now, emit)
           if (data.config.enabled) { pruneLedgers(data, now); settleSchedule(data, now, emit) }
         })
@@ -221,6 +224,18 @@ export class HouseCore {
     return this.run((data, now, emit) => executeV1Command(data, now, emit, command), false)
   }
 
+  readV1L2State(session: string) {
+    return this.read((data, now) => readV1L2State(data, session, now))
+  }
+
+  listV1L2Ready(owner: string) {
+    return this.read((data, now) => listV1L2Ready(data, owner, now))
+  }
+
+  runV1L2(command: HouseV1L2Command) {
+    return this.run((data, now, emit) => executeV1L2(data, now, emit, command))
+  }
+
   private applyConfig(data: HouseData, config: HouseConfig, now: number, emit: (event: HouseCoreEvent) => void): void {
     const enabled = data.config.enabled
     data.config = config
@@ -243,6 +258,7 @@ export class HouseCore {
       if (!this.started) throw new Error('house_core_not_started')
       const now = this.now()
       return this.apply((data, emit) => {
+        pruneV1L2(data, now)
         if (settle && data.config.enabled) { pruneLedgers(data, now); settleSchedule(data, now, emit) }
         return work(data, now, emit)
       })
@@ -278,9 +294,10 @@ export class HouseCore {
   private armTimer(data: HouseData): void {
     clearTimeout(this.timer)
     this.timer = undefined
-    if (!this.started || !data.config.enabled) return
+    if (!this.started) return
     const now = this.now()
-    const due = Math.min(nextScheduleDeadline(data, now), nextLedgerExpiry(data))
+    const houseDue = data.config.enabled ? Math.min(nextScheduleDeadline(data, now), nextLedgerExpiry(data)) : Infinity
+    const due = Math.min(houseDue, nextV1L2Expiry(data))
     if (!Number.isFinite(due)) return
     this.timer = setTimeout(() => { this.detached(this.run(() => undefined)) }, Math.min(2 ** 31 - 1, Math.max(1, due - now)))
     this.timer.unref?.()

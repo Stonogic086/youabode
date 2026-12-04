@@ -17,7 +17,7 @@
   node package/cli.mjs --data-dir "$HOME/.youabode/data" --features cmd,move
   ```
 - **方式 2：ESM 直接嵌入（TypeScript 宿主深度定制）**
-  从同一内核导入 `import { HouseCore, HouseStorage, createHouseSidecar } from 'youabode'`，自带完整 `/v1` 类型定义与内部事件总线，便于实现免打扰代收、`/强制唤醒`、`/new` 重锚等 L2 能力。
+  从同一内核导入 `import { HouseCore, HouseStorage, createHouseSidecar } from 'youabode'`，可直接访问内部事件总线和原生 L2 能力。
 
 #### `/v1/*` 核心接口切面一览
 
@@ -85,7 +85,7 @@ youabode/
 | `--port PORT` | `HOUSE_PORT` | `18790` | 监听端口；传 `0` 自动选空闲端口 |
 | `--token TOKEN` | `HOUSE_API_TOKEN` | 无（必填） | `/v1/*` Bearer 令牌；可见 ASCII，无空格与逗号 |
 | `--webui-password PW` | `HOUSE_WEBUI_PASSWORD` | 空 | WebUI 口令（≤512 字符），**禁止与 `HOUSE_API_TOKEN` 相同** |
-| `--features LIST` | `HOUSE_FEATURES` | `cmd,move` | 特性开关：`cmd,move,delta,assets`（`assets` 对应独立非必选 `op-Assets` 调用插件内图片）；空串 `''` 为纯 L0 |
+| `--features LIST` | `HOUSE_FEATURES` | `cmd,move` | 特性开关：`cmd,move,delta,assets,l2`（`assets` 对应独立非必选 `op-Assets` 调用插件内图片）；空串 `''` 为纯 L0 |
 
 新目录无预置已发布图纸或会话：打开 `http://127.0.0.1:18790/` 挑模板点击「发布并应用」即激活世界。退出发送 `SIGINT`/`SIGTERM`，进程按“停监听 → 等待在途请求 → 刷盘停内核 → 释放目录锁”顺序优雅关闭。
 
@@ -106,7 +106,7 @@ import {
 ```
 
 - 仅 `import` 不监听端口、不写磁盘。需要 HTTP + WebUI 时调用 `await createHouseSidecar({ dataDir, token })`，停机调用 `await sidecar.close()`。
-- L2 深度宿主可通过 `sidecar.core` 或独占目录的 `new HouseCore({ dataDir })`（自行 `start()`/`stop()`）接入 `/v1` 未暴露的原生能力：
+- L2 深度宿主可通过 `sidecar.core` 或独占目录的 `new HouseCore({ dataDir })`（自行 `start()`/`stop()`）接入原生能力：
   - `core.subscribe(listener)`：订阅 `dnd.ended`（触发代收补发）、`schedule.switched`、`state.mutated`、`blueprint.saved`；
   - `core.triggerForceWake(sessionId, callerName)`：执行 `/强制唤醒` 并开启临时唤醒窗口；
   - `core.prepareReanchorSnapshot(sessionId)` / `core.dropSessionLedger(sessionId)`：配合 `/new` 或上下文截断重建空间锚点。
@@ -125,6 +125,8 @@ import {
 | **L1-Delta** | `delta` | `/v1/context`（`delta`）、`/v1/complete` | **仅宿主可确认回复持久化且需精确游标时启用**；否则用 `snapshot` |
 | **op-Assets** | `assets` | `/v1/assets/{id}` | 并列于 L 系列的独立非必选档：宿主支持原生图片字节处理并需调用插件内图片时按需选开（切勿向聊天输出私有接口 URL） |
 
+> 可选 L2 HTTP 接线详见 [代收与重锚协议](./house-v1-l2.md)。
+>
 > `features.events` 恒为 `false`（`GET /v1/events` 返回 `403`）；控制台 SSE 不是机器订阅协议。
 
 **协议演进与多平台适配原则（`apiMajor: 1`）**：
