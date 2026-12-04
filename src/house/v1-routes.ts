@@ -4,7 +4,7 @@ import type { HouseCore } from './core.js'
 import { createHouseV1Assets } from './v1-assets.js'
 import { v1Hash } from './v1-idempotency.js'
 import {
-  HOUSE_V1_COMMANDS, HOUSE_V1_INPUTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath,
+  HOUSE_V1_COMMANDS, HOUSE_V1_INPUTS, HOUSE_V1_SNAPSHOT_DEFAULTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath,
   type HouseV1ContextResponse, type HouseV1Features, type HouseV1MetaResponse,
 } from './v1-protocol.js'
 
@@ -62,6 +62,7 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
         const { hasPublishedBlueprint } = await core.queryStatus()
         return sendV1Json(res, { apiMajor: 1, ready: true, published: hasPublishedBlueprint, features,
           commands: features.cmd ? HOUSE_V1_COMMANDS : [], ...(features.move && { toolSchema: HOUSE_V1_TOOL }),
+          snapshotDefaults: HOUSE_V1_SNAPSHOT_DEFAULTS,
         } satisfies HouseV1MetaResponse)
       }
       if (route === '/v1/events') throw forbidden()
@@ -83,7 +84,7 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
         const { input, session } = parse(HOUSE_V1_INPUTS.context)
         if (input.mode === 'delta' && !features.delta) throw forbidden()
         const { systemBlock, systemRev, turnBlock, publishedRevision, commitToken } = await core.readV1Context(session, {
-          mode: input.mode, layout: input.layout, move: features.move,
+          mode: input.mode, layout: input.layout, snapshot: input.snapshot, move: features.move, turnId: input.turnId,
         })
         const response: HouseV1ContextResponse = { systemBlock, systemRev, turnBlock,
           images: features.assets && publishedRevision ? [assets.issue(publishedRevision)] : [] }

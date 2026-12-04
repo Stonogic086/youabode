@@ -51,6 +51,26 @@ it('denies disabled L1 operations independently and rejects malformed or oversiz
   expect((await f.machine('meta', {})).status).toBe(405)
 })
 
+it('advertises snapshot defaults and validates optional settings only in snapshot mode', async () => {
+  const f = await wireFixture({ features: ['delta'] })
+  expect((await okJson(f.machine('meta'))).snapshotDefaults).toEqual({
+    recentWindowHours: 12, maxRecentEvents: 8, remodelStickyTurns: 3, remodelStickyMinutes: 30,
+  })
+  const body = { scope: group, turnId: 'snapshot-options', mode: 'snapshot' }
+  for (const patch of [
+    { mode: 'delta', snapshot: {} }, { snapshot: null }, { snapshot: { recentWindowHours: 25 } },
+    { snapshot: { maxRecentEvents: -1 } }, { snapshot: { remodelStickyTurns: 11 } },
+    { snapshot: { remodelStickyMinutes: 1441 } }, { snapshot: { recentWindowHours: 0.5 } },
+    { snapshot: { touchActivity: 0 } }, { snapshot: { unknown: true } },
+  ]) {
+    const response = await f.machine('context', { ...body, ...patch })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ code: 'invalid_request' })
+  }
+  await okJson(f.machine('context', { ...body,
+    snapshot: { recentWindowHours: 24, maxRecentEvents: 20, remodelStickyTurns: 10, remodelStickyMinutes: 1440, touchActivity: false } }))
+})
+
 it('issues a short-lived authenticated asset for the published floor plan, not a credential-bearing URL', async () => {
   const f = await wireFixture({ features: ['assets'] })
   expect((await f.machine('assets/missing')).status).toBe(404)

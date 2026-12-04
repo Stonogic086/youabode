@@ -84,3 +84,28 @@ it('omits the actual pending move hint when move is disabled, without dropping t
     if (mode === 'snapshot') expect(result.turnBlock).toContain('注：当前时段')
   }
 })
+
+it('injects only remodel diff in delta turnBlock after publishing an updated house without repeating previous L1', async () => {
+  const f = await wireFixture({ features: ['delta'] })
+  await f.publish()
+  const first = await f.context('delta', 'turn-1')
+  const oldSystemBlock = first.systemBlock
+  expect(oldSystemBlock).toContain('【房间动线】')
+  expect(await okJson(f.machine('complete', {
+    scope: group, turnId: 'turn-1', receipt: first.receipt, completedAt: new Date(f.clock.now).toISOString(),
+  }))).toEqual({ applied: true })
+
+  const blueprint = (await f.core.bootstrap()).publishedBlueprint!
+  const bedroom = blueprint.floors[0].roomSeeds.find(room => room.name === '卧室')!
+  bedroom.wallStyle = 'war_brick'
+  await f.core.publish({ blueprint, expectedPublishedRevision: blueprint.revision })
+
+  const next = await f.context('delta', 'turn-2')
+  expect(next.turnBlock).toContain('你的房屋被重新装修了：卧室墙面改为伊拉克战损砖墙')
+  expect(next.turnBlock).not.toContain('原来你的房子')
+  expect(next.turnBlock).not.toContain(oldSystemBlock)
+  expect(next.turnBlock).not.toContain('【房间动线】')
+  expect(next.turnBlock).not.toContain('【布局特点】')
+  expect(next.systemBlock).toContain('伊拉克战损砖墙')
+  expect(next.systemBlock).not.toBe(oldSystemBlock)
+})

@@ -1,4 +1,9 @@
 export const DEFAULT_HOUSE_AGENT_NAME = '肥鱼'
+export const HOUSE_REMODEL_PREFIX = '你的房屋被重新装修了：'
+
+export function formatHouseRemodelNotice(diff: string): string {
+  return diff.startsWith(HOUSE_REMODEL_PREFIX) ? diff : `${HOUSE_REMODEL_PREFIX}${diff}`
+}
 
 export const HOUSE_TEXT_LIMITS = {
   agentName: 5, houseName: 15, roomName: 5, activity: 5, furnitureName: 10, note: 20, slotNote: 200, statusText: 80,

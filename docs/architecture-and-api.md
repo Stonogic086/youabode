@@ -23,12 +23,12 @@
 
 | 端点 | 方法 | 特性开关 | 说明 |
 |---|---|---|---|
-| `/v1/meta` | `GET` | 始终开启 | 查询协议版本、已启用特性位、命令声明与 `position_move` Schema |
+| `/v1/meta` | `GET` | 始终开启 | 查询协议版本、特性开关、命令、`toolSchema` 与 `snapshot` 默认值 |
 | `/v1/context` | `POST` | 始终开启（`delta` 需开 `delta`） | 发模前拉取烘焙后的全屋骨架与当前状态，支持 `split` / `singleTurn` 布局 |
 | `/v1/ingress` | `POST` | `cmd` | 命中 `/状态` 时直接返回确定性文案并阻断后续 LLM 调用（0 Token） |
 | `/v1/move` | `POST` | `move` | 代理模型调用 `position_move`，服务端内置跨重启幂等与单轮限次 |
 | `/v1/complete` | `POST` | `delta` | 宿主确认回复持久化后提交回执，推进增量事件游标与顺延计时 |
-| `/v1/assets/{id}` | `GET` | `assets` | 携带同一 Bearer 拉取最新渲染的 L3 平面图 PNG |
+| `/v1/assets/{id}` | `GET` | `assets` | 携带同一 Bearer 按需调用插件内图片（PNG 字节，对应独立非必选 `op-Assets` 档） |
 
 ### 项目文件架构
 
@@ -53,10 +53,10 @@ youabode/
 │   │   │                         # 坐标归一化、封闭房间识别与阻断/警告级户型校验
 │   │   ├── catalog*.ts / modular-*.ts / templates.ts
 │   │   │                         # 家具目录、组合命名与默认预设户型
-│   │   ├── v1-protocol.ts / v1-context.ts / v1-operations.ts / v1-idempotency.ts / v1-routes.ts / v1-assets.ts
+│   │   ├── v1-protocol.ts / v1-context.ts / v1-snapshot.ts / v1-operations.ts / v1-idempotency.ts / v1-routes.ts / v1-assets.ts
 │   │   │                         # /v1 Zod 校验、快照/增量渲染、持久化幂等与 PNG 资产分发
 │   │   ├── sidecar*.ts           # CLI/ESM 启动器、SQLite 目录互斥锁、路由隔离与日志脱敏
-│   │   └── http-*.ts             # WebUI 静态托管、/api/house/* 控制台、SSE 与 L3 PNG 渲染
+│   │   └── http-*.ts             # WebUI 静态托管、/api/house/* 控制台、SSE 与 PNG 图片渲染
 │   └── house-web/                # 浏览器可视化控制台（React 18 + Canvas）
 │       ├── app/                  # 启动外壳、鉴权门禁、冷启动模板引导与视口适配
 │       ├── core/                 # 纯逻辑编辑器状态机、墙/门窗/家具操作与 HTTP 协议类型
@@ -85,7 +85,7 @@ youabode/
 | `--port PORT` | `HOUSE_PORT` | `18790` | 监听端口；传 `0` 自动选空闲端口 |
 | `--token TOKEN` | `HOUSE_API_TOKEN` | 无（必填） | `/v1/*` Bearer 令牌；可见 ASCII，无空格与逗号 |
 | `--webui-password PW` | `HOUSE_WEBUI_PASSWORD` | 空 | WebUI 口令（≤512 字符），**禁止与 `HOUSE_API_TOKEN` 相同** |
-| `--features LIST` | `HOUSE_FEATURES` | `cmd,move` | 特性开关：`cmd,move,delta,assets`；空串 `''` 为纯 L0 |
+| `--features LIST` | `HOUSE_FEATURES` | `cmd,move` | 特性开关：`cmd,move,delta,assets`（`assets` 对应独立非必选 `op-Assets` 调用插件内图片）；空串 `''` 为纯 L0 |
 
 新目录无预置已发布图纸或会话：打开 `http://127.0.0.1:18790/` 挑模板点击「发布并应用」即激活世界。退出发送 `SIGINT`/`SIGTERM`，进程按“停监听 → 等待在途请求 → 刷盘停内核 → 释放目录锁”顺序优雅关闭。
 
@@ -119,24 +119,29 @@ import {
 
 | 层级 | 特性开关 | 涉及端点 | 宿主前提 |
 |---|---|---|---|
-| **L0 基础闭环** | `--features ''` | `/v1/meta`、`/v1/context`（`snapshot`） | 有 1 个发模前上下文注入钩子即可 |
+| **L0 基础闭环** | `--features ''` | `/v1/meta`、`/v1/context`（`snapshot`） | 1 个发模前临时注入钩子即可；含近期动态、装修黏性与热聊顺延 |
 | **L1-Cmd** | `cmd` | `/v1/ingress` | 可在调 LLM 前拦截命令并直接回复 |
 | **L1-Move** | `move` | `/v1/move` | 支持注册 Function Tool 并由宿主注入 `turnId`/`callId` |
-| **L1-Delta** | `delta` | `/v1/context`（`delta`）、`/v1/complete` | **仅宿主可确认回复已持久化时启用**；否则用 `snapshot` |
-| **L1-Assets** | `assets` | `/v1/assets/{id}` | 支持发图或给多模态模型传图片字节（切勿发私有接口 URL） |
+| **L1-Delta** | `delta` | `/v1/context`（`delta`）、`/v1/complete` | **仅宿主可确认回复持久化且需精确游标时启用**；否则用 `snapshot` |
+| **op-Assets** | `assets` | `/v1/assets/{id}` | 并列于 L 系列的独立非必选档：宿主支持原生图片字节处理并需调用插件内图片时按需选开（切勿向聊天输出私有接口 URL） |
 
 > `features.events` 恒为 `false`（`GET /v1/events` 返回 `403`）；控制台 SSE 不是机器订阅协议。
+
+**协议演进与多平台适配原则（`apiMajor: 1`）**：
+- **通用协议锁死、只增不删改**：已发布的 `/v1/*` 端点及其既有请求/响应字段与语义在 `apiMajor: 1` 内锁死，禁止删除或破坏性修改；后续演进仅允许向后兼容地新增端点、可选字段或能力位/模式（经 `/v1/meta` 协商暴露）。
+- **以平台特有胶水为主**：多平台适配统一通过独立薄适配器完成，严禁为单一平台分叉或魔改 `youabode` 本体；若适配暴露通用缺口，须抽象为平台无关的可选扩展合回唯一本体。
 
 ### 2. 核心语义、重试幂等与错误码
 
 - **`POST /v1/context`**：
-  - `mode: "snapshot"`：在内存副本上按当前时间投影作息（不落盘、不注册会话），返回 `systemBlock`、`systemRev`（SHA-256 缓存键）和 `turnBlock`（位置、活动、睡眠/免打扰、时段 `note` 及可选移动提示）。
-  - `mode: "delta"`：读取该 `scope` 账本未读 `[事件]` 与装修 Diff 并签发一次性 `receipt`；**调用本身不推进游标**，推理失败无需回滚。
+  - `mode: "snapshot"`：与 `delta` 平等的无回执闭环（不建 `session_ledger_*`）。默认（`snapshot.touchActivity !== false`）在串行事务内结算作息并刷新 `lastReplyAt`（保留热聊顺延），输出时间窗近期 `[事件]`（`recent_activity_log.json`，默认 12h / 8 条，含 3 分钟同房折叠）与按 `scope` 保持的黏性装修 Diff（`changesSince`，默认 3 轮或 30 分钟先到者止，最多各可配至 10 轮 / 1440 分钟；`0` 关闭）；仅设 `touchActivity: false` 时纯内存只读投影且不落盘。`snapshot` 可选项仅允许在 `snapshot` 模式下传入（传给 `delta` 返 `400`）。
+  - `mode: "delta"`：读取该 `scope` 账本未读 `[事件]` 与单次装修 Diff 并签发一次性 `receipt`；**调用本身不推进游标**，推理失败无需回滚。
   - `layout: "singleTurn"`：适用于无独立系统提示词入口的宿主——`systemBlock` 置空，首段精简 L1 概览（若用户覆盖了 L1 则保留自定义全文）自动拼入 `turnBlock` 头部。
 - **`POST /v1/ingress`**：宿主上报 `shape`（`plain` / `addressedPlain` / `other`）与 `addressed`。仅 `plain` 或 `addressedPlain && addressed` 且文本精确为 `/状态` 时返回 `decision: "reply"` 阻断 LLM；`/强制唤醒` 返回未启用提示；其余一律 `pass`。
 - **`POST /v1/move`**：模型 Tool Schema 仅含 `{ room?, anchor?, activity? }`，**严禁暴露 `scope`/`turnId`/`callId` 给模型**。空参数返回 `moveType: "help"`；同一 `(scope, turnId)` 每轮最多成功移动 3 次（空参数查询与校验失败不计次），超限返回 `rejected`。
 - **持久化幂等与回执窗口（`v1-idempotency.ts`）**：
   - `move` / `ingress` 原响应落盘至 `idempotency.v1.json`，保留 **7 天**，共用 **2,048 条**窗口，按 `(tokenId, scope, op, callId/eventId)` 去重；同 ID 改参数返回 `409 idempotency_conflict`。
+  - `snapshot` 每 `scope` 的装修黏性状态（`snapshotScopes`）同存 `idempotency.v1.json`，闲置 **7 天**过期、上限 **2,048 条**。
   - `delta` 的 `receipt` 独立占 **2,048 条**窗口，有效 **15 分钟**，容忍客户端 `completedAt` ±5 分钟时钟偏移，且绑定 `(session, turnId, seenRevision, ledgerGeneration)`；过期、图纸重发布或代次变化均返回 `409 invalid_receipt`（直接下轮重拉上下文，切勿伪造回执）。
   - `images` 引用 `{ id, mimeType: 'image/png' }` 有效 **5 分钟**，单张上限 **4 MiB**。
 
@@ -153,7 +158,7 @@ import {
 
 1. **握手与冷启动**：带 Bearer 调 `GET /v1/meta` 返回 `200`（`apiMajor: 1, ready: true`）；未发布图纸时 `published: false` 且 `/v1/context` 返回空块不阻断聊天；在 WebUI 发布默认户型后立刻返回非空中文屋况。
 2. **鉴权隔离**：无 Token 调 `/v1/meta` 返回 `401`；带 Bearer 调 `/api/house/state` 返回 `403`。
-3. **L0 无污染注入**：对话询问“你现在在哪个房间、屋里有什么”回答准确；确认临时 `turnBlock` **不会**重复写入永久历史。
+3. **L0 无污染闭环**：问“你在哪个房间、屋里有什么”回答准确；临时 `turnBlock` 不写入永久历史；`snapshot` 可见近期 `[事件]`、重发布后 3 轮/30 分钟黏性装修摘要与热聊作息顺延（`touchActivity: false` 保持零落盘）。
 4. **L1-Cmd 0 消耗阻断**（若启用 `cmd`）：发送 `/状态` 秒回当前位置与活动且 LLM 调用数增加 **0**；带图/引用消息上报 `shape: "other"` 不被误截；同 `eventId` 重试返回一致。
 5. **L1-Move 幂等联动**（若启用 `move`）：触发移动后 WebUI 头像与右侧动态实时更新；重启 Sidecar 用同 `callId` 重放返回原响应，同 `turnId` 累计成功移动达 3 次后换新 `callId` 继续移动被拒（空参数查询与失败调用不计次）。
 6. **L1-Delta 事务一致**（若启用 `delta`）：不调 `/v1/complete` 时重复拉取仍见同批未读事件；提交后游标推进；WebUI 改家具并重新发布后，下轮自动收到 `你的房屋被重新装修了：...`。
@@ -206,11 +211,11 @@ flowchart LR
 | `schedule.json` | 24 小时作息表与 IANA 时区配置 |
 | `world_state.json` / `recent_activity_log.json` | 全局实时状态 / 最近 30 条动态流水 |
 | `active_sessions_index.json` / `session_ledger_*.json` | 会话索引、代次计数与各 `scope` 独立游标 |
-| `idempotency.v1.json` / `.youabode.lock.sqlite` | `/v1` 持久化幂等与回执表 / 单进程目录互斥锁 |
+| `idempotency.v1.json` / `.youabode.lock.sqlite` | `/v1` 幂等、回执与 `snapshot` 黏性表 / 目录互斥锁 |
 
 ### 5. 二次改造切入点
 
 - **新增家具 / 绘图样式**：注册 `src/house/catalog-extended.ts`，在 `src/house-web/canvas/furniture/` 新增绘制函数并挂入 `registry.ts`。
 - **调整烘焙文案**：修改 `baker-l1.ts`、`baker-l2-render.ts`、`baker-diff.ts`、`house-text.ts`，跑 `npx vitest run tests/house-baker-*` 验证预算。
-- **扩展 `/v1` 接口或命令**：同步改 `v1-protocol.ts`、`v1-operations.ts`、`v1-routes.ts`（含 `v1-idempotency.ts`），补齐 `tests/house-sidecar-*.spec.ts`。
+- **扩展 `/v1` 接口或命令**：同步改 `v1-protocol.ts`、`v1-snapshot.ts`、`v1-context.ts`、`v1-operations.ts`、`v1-routes.ts`（含 `v1-idempotency.ts`），补齐 `tests/house-sidecar-*.spec.ts`。
 - **发版门禁**：每次改动后执行 `pnpm run typecheck && pnpm test && pnpm run check:file-size:index && pnpm run check:oss-hygiene`。

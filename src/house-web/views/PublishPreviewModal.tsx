@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AffectedScheduleSlot, Blueprint, ValidationIssue } from '../../house/types.ts'
+import { formatHouseRemodelNotice } from '../../house/house-text.ts'
 import { validateBlueprint } from '../../house/validator.ts'
 import { HouseApiConflict, type HouseApiClient, type HouseConflict, type PublishPreview } from '../core/api-client.ts'
 import type { EditorAction } from '../core/editor-state.ts'
@@ -24,7 +25,6 @@ export interface PublishFlowOptions {
   onNotify: (tone: 'ok' | 'warn' | 'danger' | 'neutral', text: string) => void
 }
 
-const REMODEL_PREFIX = '你的房屋被重新装修了：'
 const CHANGE: Record<AffectedScheduleSlot['changeType'], string> = {
   reanchored_room: '合房重映射', fallback_room_floor: '回退至房间地板', fallback_main_entrance: '回退至入户房间',
 }
@@ -222,7 +222,7 @@ export function usePublishFlow({
                 <strong style={{ color: 'var(--status-ok)' }}>✓ 无警告，所有作息时段位置未受影响</strong>
               </div>
             )}
-            {pv.diffSummary && <div style={box}><strong style={sm}>应用后，AI会收到：</strong><pre style={preCss}>{pv.diffSummary.startsWith(REMODEL_PREFIX) ? pv.diffSummary : REMODEL_PREFIX + pv.diffSummary}</pre></div>}
+            {pv.diffSummary && <div style={box}><strong style={sm}>应用后，AI会收到：</strong><pre style={preCss}>{formatHouseRemodelNotice(pv.diffSummary)}</pre></div>}
             <div style={box}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <strong style={sm}>房屋总览文案预览（{l1.length} 字）</strong>

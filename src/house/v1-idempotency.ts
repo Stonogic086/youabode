@@ -18,18 +18,57 @@ interface ResponseRecord {
 interface FrozenReceipt {
   key: string; binding: string; issuedAt: number; expiresAt: number; cursor: HouseCommitToken
 }
+export interface SnapshotStickyRemodel {
+  fromRevision: number
+  targetRevision: number
+  startedAt: number
+  expiresAt: number
+  shownTurns: number
+  lastTurnId: string
+}
+
+export interface SnapshotScopeState {
+  acknowledgedRevision: number
+  lastActiveAt: number
+  sticky?: SnapshotStickyRemodel
+}
+
 export interface HouseV1History {
   schemaVersion: typeof HOUSE_SCHEMA_VERSION
   results: ResponseRecord[]
   receipts: FrozenReceipt[]
+  snapshotScopes?: Record<string, SnapshotScopeState>
 }
 export const v1Hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const receiptConflict = (): HouseV1Error => new HouseV1Error(409, 'invalid_receipt')
+const expiredScope = (state: SnapshotScopeState, now: number): boolean => now - state.lastActiveAt >= resultTtl
+
+function trimSnapshotScopes(scopes: Record<string, SnapshotScopeState>): void {
+  const entries = Object.entries(scopes)
+  if (entries.length <= resultLimit) return
+  entries.sort(([, left], [, right]) => left.lastActiveAt - right.lastActiveAt)
+  for (const [id] of entries.slice(0, entries.length - resultLimit)) delete scopes[id]
+}
+
+export function readSnapshotScope(scopes: HouseV1History['snapshotScopes'], id: string, now: number): SnapshotScopeState | undefined {
+  const state = scopes && Object.hasOwn(scopes, id) ? scopes[id] : undefined
+  if (state && !expiredScope(state, now)) return state
+}
+
+export function registerSnapshotScope(scopes: Record<string, SnapshotScopeState>, id: string, state: SnapshotScopeState): void {
+  Object.defineProperty(scopes, id, { value: state, writable: true, enumerable: true, configurable: true })
+  trimSnapshotScopes(scopes)
+}
 
 export function v1History(data: HouseData, now: number): HouseV1History {
   const history = data.idempotency ??= { schemaVersion: HOUSE_SCHEMA_VERSION, results: [], receipts: [] }
   history.results = history.results.filter(row => row.expiresAt > now)
   history.receipts = history.receipts.filter(row => row.expiresAt > now)
+  const scopes = history.snapshotScopes
+  if (scopes) {
+    for (const [id, state] of Object.entries(scopes)) if (expiredScope(state, now)) delete scopes[id]
+    trimSnapshotScopes(scopes)
+  }
   return history
 }
 

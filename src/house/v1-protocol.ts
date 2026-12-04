@@ -13,6 +13,22 @@ export const HOUSE_V1_TOOL: { name: typeof PERSONA_HOUSE_MOVE_TOOL; description:
 }
 export const HOUSE_V1_COMMANDS = [{ name: '/状态', kind: 'status' }] as const
 
+export const HOUSE_V1_SNAPSHOT_DEFAULTS = {
+  recentWindowHours: 12,
+  maxRecentEvents: 8,
+  remodelStickyTurns: 3,
+  remodelStickyMinutes: 30,
+} as const
+
+export const HOUSE_V1_SNAPSHOT_OPTIONS = z.strictObject({
+  recentWindowHours: z.number().int().min(0).max(24).optional(),
+  maxRecentEvents: z.number().int().min(0).max(20).optional(),
+  remodelStickyTurns: z.number().int().min(0).max(10).optional(),
+  remodelStickyMinutes: z.number().int().min(0).max(1440).optional(),
+  touchActivity: z.boolean().optional(),
+})
+export type HouseV1SnapshotOptions = z.infer<typeof HOUSE_V1_SNAPSHOT_OPTIONS>
+
 function input<T>(schema: z.ZodType<T>): (body: unknown) => T {
   return body => {
     const parsed = schema.safeParse(body)
@@ -23,7 +39,12 @@ function input<T>(schema: z.ZodType<T>): (body: unknown) => T {
 
 export const HOUSE_V1_INPUTS = {
   context: input(z.strictObject({ scope: identity, turnId: identity, mode: z.enum(['snapshot', 'delta']),
-    layout: z.enum(['split', 'singleTurn']).optional() })),
+    layout: z.enum(['split', 'singleTurn']).optional(), snapshot: HOUSE_V1_SNAPSHOT_OPTIONS.optional(),
+  }).superRefine((value, ctx) => {
+    if (value.mode !== 'snapshot' && value.snapshot !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['snapshot'], message: 'snapshot options require snapshot mode' })
+    }
+  })),
   ingress: input(z.strictObject({ scope: identity, eventId: identity, text: z.string().optional(),
     shape: z.enum(['plain', 'addressedPlain', 'other']), addressed: z.boolean(), actorLabel: z.string().max(256).optional() })),
   move: input(z.strictObject({ scope: identity, turnId: identity, callId: identity, args: HOUSE_V1_MOVE_ARGS })),
@@ -47,6 +68,7 @@ export type HouseV1CompleteRequest = ReturnType<typeof HOUSE_V1_INPUTS.complete>
 export interface HouseV1MetaResponse {
   apiMajor: 1; ready: true; published: boolean; features: HouseV1Features
   commands: readonly (typeof HOUSE_V1_COMMANDS[number])[]; toolSchema?: typeof HOUSE_V1_TOOL
+  snapshotDefaults: typeof HOUSE_V1_SNAPSHOT_DEFAULTS
 }
 export interface HouseV1Image { id: string; mimeType: 'image/png' }
 export interface HouseV1ContextResponse {

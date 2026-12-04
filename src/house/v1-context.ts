@@ -5,8 +5,9 @@ import { sanitizePromptText } from './house-text.js'
 import { peekLedger, renderHouseBaseline, renderMoveHint } from './ledger.js'
 import type { HouseData } from './storage.js'
 import type { HouseV1ContextRequest, HouseV1ContextResponse } from './v1-protocol.js'
+import { renderSnapshotRecentEvents, resolveSnapshotRemodelDiff } from './v1-snapshot.js'
 
-export type V1ContextOptions = Pick<HouseV1ContextRequest, 'mode' | 'layout'> & { move: boolean }
+export type V1ContextOptions = Pick<HouseV1ContextRequest, 'mode' | 'layout' | 'snapshot'> & { move: boolean; turnId?: string }
 
 export interface FrozenHouseContext extends Pick<HouseV1ContextResponse, 'systemBlock' | 'systemRev' | 'turnBlock'> {
   /** Private to the route layer; never send the revision/cursor pair as a client acknowledgement. */
@@ -14,10 +15,10 @@ export interface FrozenHouseContext extends Pick<HouseV1ContextResponse, 'system
   commitToken: HouseCommitToken | null
 }
 
-/** A timer may be due before its callback runs. Project the clock without recording any events or touching a session. */
+/** A timer may be due before its callback runs. Project the clock and events on a detached view. */
 function projectSnapshot(data: HouseData, now: number): HouseData {
   const view: HouseData = { ...data, world: structuredClone(data.world),
-    index: { ...data.index, sessions: {} }, ledgers: new Map(), recent: { ...data.recent, entries: [] } }
+    index: { ...data.index, sessions: {} }, ledgers: new Map(), recent: structuredClone(data.recent) }
   settleSchedule(view, now, () => {})
   return view
 }
@@ -37,8 +38,11 @@ export function renderFrozenContext(data: HouseData, now: number, sessionId: str
     publishedRevision = data.baked.sourceRevision
     if (!single) systemBlock = overview
     if (options.mode === 'snapshot') {
-      const view = projectSnapshot(data, now)
-      turnBlock = [currentState(view), options.move && renderMoveHint(view)].filter(Boolean).join('\n')
+      const touch = options.snapshot?.touchActivity !== false
+      const view = touch ? data : projectSnapshot(data, now)
+      turnBlock = [currentState(view), ...renderSnapshotRecentEvents(view, now, options.snapshot),
+        resolveSnapshotRemodelDiff(view, sessionId, options.turnId ?? '', now, options.snapshot, touch),
+        options.move && renderMoveHint(view)].filter(Boolean).join('\n')
     } else {
       const frozen = peekLedger(data, sessionId, now, { move: options.move, freezeEmpty: true,
         ...(single && { currentState: currentState(data) }) })

@@ -78,6 +78,7 @@ describe('House ledger and position_move', () => {
 
   it('keeps snapshot-bound cursor and revision through rollback and a concurrent publish', async () => {
     const { core, blueprint, now, dataDir, step } = await fixture()
+    const previousL1 = core.getL1StaticPrompt()!
     expect(await consume(core, 'reader', now())).toContain('[当前状态]')
     await core.positionMove('mover', 1, { room: '卧室', activity: '看书' })
     const first = core.peek('reader')
@@ -91,7 +92,12 @@ describe('House ledger and position_move', () => {
     await core.commit('reader', first.commitToken, now())
     const next = core.peek('reader')
     expect(next.text).toContain('休息')
-    expect(next.text).toContain('原来你的房子')
+    expect(next.text).toContain('你的房屋被重新装修了：房屋由')
+    expect(next.text).toContain('改名为变更后房屋')
+    expect(next.text).not.toContain('原来你的房子')
+    expect(next.text).not.toContain(previousL1)
+    expect(next.text).not.toContain('【房间动线】')
+    expect(next.text).not.toContain('【布局特点】')
     expect(next.text).not.toContain('看书')
     expect((await readLedger(dataDir, 'reader')).entries[0]?.event).toBe('看书')
     await core.commit('reader', next.commitToken, now())
@@ -204,5 +210,23 @@ describe('House ledger and position_move', () => {
     const schedule = (await core.bootstrap()).schedule!
     const req = { slots: schedule.slots, expectedUpdatedAt: schedule.updatedAt }
     await competing(core.saveSchedule(req), core.saveSchedule(req), 'schedule')
+  })
+
+  it('injects only remodel changes without previous L1 prompt after publishing an updated house', async () => {
+    const { core, blueprint, now } = await fixture()
+    const customOldL1 = '旧版自定义L1标记文案'
+    await core.saveBakedPrompts({ kind: 'l1', text: customOldL1 })
+    await consume(core, 'reader', now())
+
+    const bedroom = blueprint.floors[0].roomSeeds.find(room => room.name === '卧室')!
+    bedroom.wallStyle = 'war_brick'
+    await core.publish({ blueprint, expectedPublishedRevision: 1 })
+
+    const next = core.peek('reader')
+    expect(next.text).toContain('你的房屋被重新装修了：卧室墙面改为伊拉克战损砖墙')
+    expect(next.text).not.toContain(customOldL1)
+    expect(next.text).not.toContain('原来你的房子')
+    expect(next.text).not.toContain('【房间动线】')
+    expect(next.text).not.toContain('【布局特点】')
   })
 })

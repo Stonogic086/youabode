@@ -4,12 +4,13 @@ import { resolveHouseTimeZone } from './house-time.js'
 import { formatLocalIso, renderHouseTemplate, sanitizePromptText } from './settings.js'
 import type { HouseData } from './storage.js'
 import { HOUSE_SCHEMA_VERSION as v } from './types.js'
+import { formatHouseRemodelNotice } from './house-text.js'
 import type { RecentActivityEntry, SessionLedger, SessionLedgerEntry } from './types.js'
 
 const day = 86_400_000
 const sessionTtl = 7 * day
 const expiresAt = (row: { lastActiveAt: string }) => Date.parse(row.lastActiveAt) + sessionTtl
-const movementMergeMs = 3 * 60_000
+export const movementMergeMs = 3 * 60_000
 const stored = <T>(record: Record<string, T> | undefined, id: string): T | undefined =>
   record && Object.hasOwn(record, id) ? record[id] : undefined
 const set = <T>(record: Record<string, T>, id: string, value: T): void => {
@@ -102,7 +103,8 @@ export function recordHouseEvent(data: HouseData, now: number, event: HouseActiv
     trimExpiredEntries(ledger, now)
   }
   data.recent.entries.push({ id: String(seq), occurredAt, kind: event.kind, roomName: event.room, anchorName: event.anchor,
-    summary: event.recentSummary ?? event.activity })
+    summary: event.recentSummary ?? event.activity, ...(note && { note }), ...(event.wakePrefix && { wakePrefix: true }),
+    ...(event.recentSummary && event.recentSummary !== event.activity && { activityText: event.activity }) })
   if (data.recent.entries.length > 30) data.recent.entries.splice(0, data.recent.entries.length - 30)
 }
 
@@ -115,7 +117,7 @@ function trimExpiredEntries(ledger: SessionLedger, now: number): void {
   }
 }
 
-function renderEvents(entries: SessionLedgerEntry[]): { lines: string[]; hadActivity: boolean } {
+export function renderEvents(entries: SessionLedgerEntry[]): { lines: string[]; hadActivity: boolean } {
   const lines: string[] = []
   let previous: SessionLedgerEntry | undefined
   entries.forEach((entry, index) => {
@@ -137,13 +139,13 @@ export function renderHouseBaseline(data: HouseData): string {
     + (pendingTransition?.kind === 'force_wake_window' ? '（正处于强制唤醒临时放行中）' : '')
 }
 
-function changesSince(data: HouseData, revision: number): string | undefined {
+export function changesSince(data: HouseData, revision: number): string | undefined {
   const baked = data.baked!
   if (revision >= baked.sourceRevision || revision < 1) return
   const previous = data.history.snapshots.find(snapshot => snapshot.revision === revision)
   if (!previous) return '（你的房屋在此前经历过多次大幅翻新，当前最新格局请以系统提供的最新房屋总览为准。）'
   const diff = computeHouseDiff(previous.diffFingerprint, baked.diffFingerprint)
-  if (diff) return `原来你的房子是${previous.l1StaticPrompt}，现在房子发生了如下变化${diff}`
+  if (diff) return formatHouseRemodelNotice(diff)
 }
 
 /** Only hosts that actually expose position_move may include this transition instruction. */

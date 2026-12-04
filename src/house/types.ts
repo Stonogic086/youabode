@@ -326,6 +326,9 @@ export interface RecentActivityEntry {
   roomName: string | null
   anchorName: string | null
   summary: string
+  note?: string
+  wakePrefix?: boolean
+  activityText?: string
 }
 
 export interface RecentActivityLog {

@@ -2,7 +2,7 @@
 
 本页汇总「筑由（youabode）」在各类机器人框架与聊天桥接插件上的真实适配进度，便于**普通用户查能不能直接装**、**开发者认领未适配平台**，也便于 **AI 编程助手快速判断当前平台该走现成插件还是按 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 现场接线**。
 
-> **当前状态**：项目刚开源 `v0.1.0`，**公开实测的适配记录目前为空**。如果你已经用 AI 助手或手写插件在某个平台上跑通了 `youabode`，或者在适配途中遇到了卡点，欢迎直接提交 [Issue](https://github.com/Stonogic086/youabode/issues) 或 PR 登记进来！
+> **当前状态**：已收录首条真机实测记录（**AstrBot `v4.29.1`**，`L0 + Cmd + Move`，`0 改动`宿主）。如果你也在其他平台上跑通了 `youabode`，或者在适配途中遇到了卡点，欢迎直接提交 [Issue](https://github.com/Stonogic086/youabode/issues) 或 PR 登记进来！
 
 ---
 
@@ -24,11 +24,11 @@
 - `L0`：基础空间与作息上下文注入（`POST /v1/context` `snapshot` 模式）
 - `Cmd`：`/状态` 0 Token 确定性回复（`POST /v1/ingress`）
 - `Move`：AI 自主移动工具（`POST /v1/move` / `position_move`）
-- `Delta`：增量 `[事件]` 流、装修 Diff 与热聊顺延（`POST /v1/complete`）
-- `Img`：按需拉取 L3 高清平面图（`GET /v1/assets/{id}`）
+- `Delta`：精准持久化增量 `[事件]` 游标与单次装修 Diff（`POST /v1/complete`；未开启时由 `snapshot` 闭环提供近期时间窗、装修黏性提醒与热聊顺延）
 - `L2`：ESM 深度集成（真·睡眠免打扰代收补发、`/强制唤醒`、`/new` 重锚）
+- `op-Assets`：独立并列于 L 系列的非必选扩展，按需调用插件内图片（`GET /v1/assets/{id}`）
 
-单项取值统一使用：`✅` 实测通过 / `⚠️` 受限可用（须在卡片写明限制） / `❌` 不支持或未接 / `—` 未测试。
+单项取值统一使用：`✅` 实测通过 / `⚠️` 受限可用（须在卡片写明限制） / `❌` 不支持或未接 / `—` 未测试。其中 `op-Assets` 为独立并列于 L 系列的非必选档，不影响核心适配状态定级。
 
 ### 宿主改动标记
 
@@ -40,17 +40,16 @@
 
 ## 二、已登记适配总览
 
-| 平台 / 桥接插件 | 目标版本 | 适配形态 | 状态 | 能力矩阵 (`L0` / `Cmd` / `Move` / `Delta` / `Img` / `L2`) | 宿主改动 | 仓库 / Issue | 最后验证 |
+| 平台 / 桥接插件 | 目标版本 | 适配形态 | 状态 | 能力矩阵 (`L0` / `Cmd` / `Move` / `Delta` / `L2` \| `op-Assets`) | 宿主改动 | 仓库 / Issue | 最后验证 |
 |---|---|---|---|---|---|---|---|
-| *（暂无公开实测记录，欢迎提交第一条适配报告！）* | — | — | ![尚无记录](https://img.shields.io/badge/%E5%B0%9A%E6%97%A0%E8%AE%B0%E5%BD%95-64748b) | — | — | [提交 Issue](https://github.com/Stonogic086/youabode/issues) | — |
+| **AstrBot**（`astrbot_plugin_youabode`） | `v4.29.1`（`qq_official`） / 插件 `v0.1.0` / `youabode v0.1.1` | 独立 Star 插件（Python） | ![部分适配](https://img.shields.io/badge/%E9%83%A8%E5%88%86%E9%80%82%E9%85%8D-ca8a04) | ✅ / ✅ / ✅ / ❌ / ❌ \| — | `0 改动` | 待公开（见下方详情卡） | 2026-12-05 |
 
 ### 优先关注队列（尚未登记实测，欢迎认领）
 
-以下平台已在 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 整理了架构调研与专项接线卡，但仍缺少独立开源仓 `v0.1.0` 的真机实测与开箱插件登记：
+以下平台已在 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 整理了架构调研与专项接线卡，但仍缺少独立开源仓的真机实测与开箱插件登记：
 
 | 平台 / 插件 | 预研基线版本 | 预期形态 | 当前状态 | 参考接线卡 |
 |---|---|---|---|---|
-| **AstrBot** | `v4.30.2` | 独立 Star 插件（Python） | ![尚无记录](https://img.shields.io/badge/%E5%B0%9A%E6%97%A0%E8%AE%B0%E5%BD%95-64748b)（优先补齐开箱插件） | `ADAPTION_GUIDE.md` 专项卡 A |
 | **MaiBot** | `v1.4.9` + SDK `v2.23.0` | MaiSaka Runner 插件（Python） | ![尚无记录](https://img.shields.io/badge/%E5%B0%9A%E6%97%A0%E8%AE%B0%E5%BD%95-64748b) | `ADAPTION_GUIDE.md` 专项卡 B |
 | **DSH + `@xmanrui/dsh-im`** | `5.10.0`（官方 QQ Bot） | DSH 插件（`Cmd` 需征得同意微改桥） | ![尚无记录](https://img.shields.io/badge/%E5%B0%9A%E6%97%A0%E8%AE%B0%E5%BD%95-64748b) | `ADAPTION_GUIDE.md` 专项卡 C |
 | **DSH + `luyanci/dsh-im`** | OneBot v11 分支 | DSH 插件（`Cmd` 需征得同意微改桥） | ![尚无记录](https://img.shields.io/badge/%E5%B0%9A%E6%97%A0%E8%AE%B0%E5%BD%95-64748b) | `ADAPTION_GUIDE.md` 专项卡 D |
@@ -61,7 +60,21 @@
 
 > 总览表每新增一条 `开箱可用` / `完全适配` / `部分适配` / `适配中` / `暂不可行` 记录，均在本节追加一张对应卡片（按平台字母序排列），把安装入口、验收证据与已知坑点写清楚，避免主表塞进大段文字。
 
-*（目前为空，待首条实测适配落地后填充。）*
+### AstrBot（`astrbot_plugin_youabode`）
+
+- **目标版本**：宿主 `AstrBot v4.29.1`（`qq_official` 适配器）/ 桥接 `astrbot_plugin_youabode v0.1.0` / `youabode v0.1.1`
+- **适配形态**：独立 Star 插件（Python，纯 HTTP 调 Sidecar，独立插件仓待公开）
+- **当前状态**：![部分适配](https://img.shields.io/badge/%E9%83%A8%E5%88%86%E9%80%82%E9%85%8D-ca8a04)
+- **能力实测**：`L0` ✅ | `Cmd` ✅ | `Move` ✅ | `Delta` ❌ | `L2` ❌ | `op-Assets` —
+- **宿主改动**：`0 改动`
+- **最后验证**：2026-12-05（Node 24 + Python 3.12，官方 QQ Bot 实机端到端验证）
+- **一句话结论**：纯外挂 Star 插件零改宿主跑通 `L0` 临时上下文注入（已核验历史库零污染；依托新版 `snapshot` 闭环支持可配近期动态时间窗、3 轮/30 分钟装修黏性提醒与热聊顺延）、`/状态` 0 Token 确定性直返与 `position_move` 自主移动。
+- **已知限制与避坑**：
+  1. 若宿主 `cmd_config.json` 启用了 `plugin_set` 插件白名单，必须将 `astrbot_plugin_youabode` 加入白名单（或设为 `["*"]`），否则 `WakingCheckStage` 会跳过插件的全部命令与 `on_llm_request` 钩子；
+  2. 宿主启用 `wake_prefix: ["/"]` 时 `event.message_str` 会剥离前缀 `/`，需基于 `event.get_messages()` 原始消息段判定精确 `/状态` 与 `shape`；
+  3. `qq_official` 适配器在 C2C 私聊场景会自动前置合成 `@qq_official` 段，判 `shape` 时需忽略该合成段，同时保留 `Reply`/`Image`/`Video`/`Record`/`File` 的 `other` 判定；
+  4. `on_llm_response` / `on_agent_done` 均早于历史落库，无可靠持久化确认点，不开 `Delta`（直接走完整 `snapshot` 闭环，插件设置页提供 `snapshot_recent_window_hours` 0–24 与 `snapshot_max_recent_events` 0–20 两个可选窗口旋钮）。
+- **安装 / 接线入口**：接线规范见 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 专项卡 A；独立 Star 插件仓公开后将补充一键安装地址。
 
 ---
 
@@ -83,7 +96,7 @@
 - **目标版本**：宿主 `<版本号>` / 桥接 `<名称与版本，无则填无>` / `youabode` `<如 v0.1.0>`
 - **适配形态**：独立插件 / 接线脚本 / 宿主补丁（附仓库或 PR 链接）
 - **当前状态**：开箱可用 / 完全适配 / 部分适配 / 适配中 / 暂不可行
-- **能力实测**：`L0` ✅ | `Cmd` ✅ | `Move` ✅ | `Delta` ❌ | `Img` — | `L2` ❌
+- **能力实测**：`L0` ✅ | `Cmd` ✅ | `Move` ✅ | `Delta` ❌ | `L2` ❌ | `op-Assets` —
 - **宿主改动**：0 改动 / 微改宿主（说明改动文件与大致行数）
 - **最后验证**：YYYY-MM-DD（模型/运行环境简述，如 Node 22 + Python 3.12）
 - **一句话结论**：

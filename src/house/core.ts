@@ -12,7 +12,7 @@ import { HouseStorage, type HouseData } from './storage.js'
 import { HouseValidationError } from './core-contract.js'
 import { houseHostMeta, resolveHouseSettings, type HouseSettingsPatch } from './settings.js'
 import {
-  alignSchedule, forceWake, nextScheduleDeadline, setDnd, settleSchedule, worldStatus,
+  alignSchedule, applyReplyTime, forceWake, nextScheduleDeadline, setDnd, settleSchedule, worldStatus,
 } from './fsm.js'
 import {
   commitReanchor, contextSnapshot, dropLedger, nextLedgerExpiry, peekLedger, pruneLedgers, registerSession,
@@ -120,6 +120,12 @@ export class HouseCore {
   readV1Context(sessionId: string, options: V1ContextOptions): Promise<FrozenHouseContext> {
     const freeze = (data: HouseData, now: number) => renderFrozenContext(data, now, sessionId, options)
     if (options.mode === 'delta') return this.withPreparedSession(sessionId, freeze)
+    if (options.snapshot?.touchActivity !== false) {
+      return this.run((data, now) => {
+        if (data.config.enabled && data.world && data.baked && data.blueprint) applyReplyTime(data, now)
+        return freeze(data, now)
+      })
+    }
     return this.read((data, now) => {
       if (!this.started) throw new Error('house_core_not_started')
       return freeze(data, now)
