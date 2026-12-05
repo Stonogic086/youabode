@@ -8,7 +8,7 @@ export const l2LeaseMs = 5 * 60_000
 export const l2ScopeLimit = 512
 export const l2MessageLimit = 512
 export const l2MessagesPerScope = 24
-export const l2BatchLimit = 8
+export const l2BatchLimit = 15
 export const l2HistoryLimit = 64
 
 export interface StoredL2Message extends HouseV1L2Message {
@@ -25,6 +25,7 @@ interface L2Lease {
   trigger: 'background' | 'inbound'
   expiresAt: number
   keys: string[]
+  limit?: number
 }
 
 export interface HouseV1L2Scope {
@@ -35,7 +36,7 @@ export interface HouseV1L2Scope {
   messages: StoredL2Message[]
   held: L2HistoryRow[]
   wakes: (L2HistoryRow & { result: L2WakeResult })[]
-  settled: (L2HistoryRow & { outcome: 'delivered' | 'defer' })[]
+  settled: (L2HistoryRow & { outcome: 'delivered' | 'defer'; limit?: number })[]
   lease?: L2Lease
   deferred?: boolean
   changeKey?: string

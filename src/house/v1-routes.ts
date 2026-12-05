@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { HouseCore } from './core.js'
 import { createHouseV1Assets } from './v1-assets.js'
 import { dispatchV1L2 } from './v1-l2-routes.js'
+import { HOUSE_V1_L2_OPTIONS } from './v1-l2-protocol.js'
 import { v1Hash } from './v1-idempotency.js'
 import {
   HOUSE_V1_COMMANDS, HOUSE_V1_INPUTS, HOUSE_V1_SNAPSHOT_DEFAULTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath, isV1L2Route,
@@ -64,6 +65,7 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
         return sendV1Json(res, { apiMajor: 1, ready: true, published: hasPublishedBlueprint, features,
           commands: features.cmd ? HOUSE_V1_COMMANDS : [], ...(features.move && { toolSchema: HOUSE_V1_TOOL }),
           snapshotDefaults: HOUSE_V1_SNAPSHOT_DEFAULTS,
+          ...(features.l2 && { l2Options: HOUSE_V1_L2_OPTIONS }),
         } satisfies HouseV1MetaResponse)
       }
       if (route === '/v1/events') throw forbidden()

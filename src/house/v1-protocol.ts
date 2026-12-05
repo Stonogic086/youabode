@@ -69,6 +69,7 @@ export interface HouseV1MetaResponse {
   apiMajor: 1; ready: true; published: boolean; features: HouseV1Features
   commands: readonly (typeof HOUSE_V1_COMMANDS[number])[]; toolSchema?: typeof HOUSE_V1_TOOL
   snapshotDefaults: typeof HOUSE_V1_SNAPSHOT_DEFAULTS
+  l2Options?: { claimLimit: boolean }
 }
 export interface HouseV1Image { id: string; mimeType: 'image/png' }
 export interface HouseV1ContextResponse {

@@ -33,10 +33,12 @@ async function expectCode(result: Promise<Response>, status: number, code: strin
 it('negotiates L2 without changing legacy commands or exposing its mailbox to cookies or logs', async () => {
   const old = await fixture(['cmd'])
   expect((await okJson(old.machine('meta'))).features).not.toHaveProperty('l2')
+  expect(await okJson(old.machine('meta'))).not.toHaveProperty('l2Options')
   await expectCode(old.machine('l2/ready'), 403, 'feature_disabled')
   const logs: string[] = []
   const f = await wireFixture({ features: ['l2', 'cmd'], log: entry => logs.push(JSON.stringify(entry)) })
-  expect(await okJson(f.machine('meta'))).toMatchObject({ apiMajor: 1, features: { events: false, l2: true, cmd: true } })
+  expect(await okJson(f.machine('meta'))).toMatchObject({ apiMajor: 1,
+    features: { events: false, l2: true, cmd: true }, l2Options: { claimLimit: true } })
   await expectCode(f.raw('/v1/l2/ready', { headers: { cookie: await f.login() } }), 401, 'unauthorized')
   await expectCode(f.machine('events'), 403, 'feature_disabled')
   await expectCode(f.machine('l2/state'), 405, 'method_not_allowed')
@@ -165,6 +167,39 @@ it('retires only the old epoch on a committed conversation change and reseeds ro
   expect((await okJson(claim(f, 'isolated', group, 'inbound'))).batch.messages)
     .toEqual([expect.objectContaining({ text: '留在群里的留言' })])
   expect(await f.context('snapshot', 'new-conversation', direct)).toMatchObject({ turnBlock: expect.stringContaining('[当前状态]') })
+})
+
+it('adopts an optional positive claim limit while preserving FIFO, legacy batches, and replay', async () => {
+  const f = await fixture()
+  await f.publish()
+  await setTime(f, night)
+  const messages = Array.from({ length: 24 }, (_, i) => `留言 ${i + 1}`)
+  for (const text of messages) {
+    await okJson(ingress(f, text, text))
+    await okJson(ingress(f, text, text, group))
+  }
+  const wakeWithLimit = (limit: number) => f.machine('l2/wake', {
+    scope: direct, epoch: 0, eventId: 'whole-wake', claimPending: true, limit,
+  })
+  await expectCode(wakeWithLimit(0), 400, 'invalid_request')
+  const wake = await okJson(wakeWithLimit(1e100))
+  expect(wake.batch.messages.map((item: { text: string }) => item.text)).toEqual(messages)
+  await f.restart()
+  expect(await okJson(wakeWithLimit(1e100))).toEqual(wake)
+  await expectCode(wakeWithLimit(24), 409, 'idempotency_conflict')
+  const { batch } = await okJson(claim(f, 'legacy', group, 'inbound'))
+  expect(batch.messages).toHaveLength(15)
+  await okJson(settle(f, batch.receipt, 'delivered', group))
+  const claimWithLimit = (requestId: string, limit: number) => f.machine('l2/claim', {
+    scope: group, epoch: 0, requestId, trigger: 'inbound', limit,
+  })
+  await expectCode(claimWithLimit('whole-claim', 0.5), 400, 'invalid_request')
+  const remaining = await okJson(claimWithLimit('whole-claim', 100))
+  expect(remaining.batch.messages.map((item: { text: string }) => item.text)).toEqual(messages.slice(15))
+  await expectCode(claimWithLimit('whole-claim', 9), 409, 'idempotency_conflict')
+  await okJson(settle(f, remaining.batch.receipt, 'delivered', group))
+  await expectCode(claimWithLimit('whole-claim', 9), 409, 'idempotency_conflict')
+  expect(await okJson(claimWithLimit('whole-claim', 100))).toEqual({ batch: null })
 })
 
 it('rejects overflow before acknowledging and removes expired bodies from private storage', async () => {

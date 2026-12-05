@@ -39,7 +39,7 @@ function wake(data: HouseData, now: number, emit: Emit, cmd: Routed<'wake'>) {
   const row = ensureL2Scope(data, session, owner, input.scope, now)
   const key = v1Hash(input.eventId), digest = v1Hash(input)
   const requestId = v1Hash(['wake', input.eventId])
-  const claimInput = { scope: input.scope, epoch: input.epoch, requestId, trigger: 'inbound' as const }
+  const claimInput = { scope: input.scope, epoch: input.epoch, requestId, trigger: 'inbound' as const, limit: input.limit }
   const prior = row.wakes.find(item => item.key === key)
   if (prior) {
     if (prior.digest !== digest) throw idConflict()
@@ -56,18 +56,25 @@ function wake(data: HouseData, now: number, emit: Emit, cmd: Routed<'wake'>) {
 }
 
 function claim(data: HouseData, now: number, input: V1L2Input<'claim'>, row: HouseV1L2Scope | undefined): { batch: HouseV1L2Batch | null } {
-  const status = worldStatus(data)
-  if (!row?.messages.length || !status.enabled || !status.hasPublishedBlueprint || status.dnd) return { batch: null }
+  if (!row) return { batch: null }
   const request = v1Hash([input.requestId, input.trigger])
+  const settled = row.settled.find(item => item.digest === request)
   let lease = row.lease
+  const prior = lease?.request === request ? lease : settled
+  // Existing records omitted the limit and were issued in batches of eight.
+  const previousLimit = prior ? prior.limit ?? 8 : undefined
+  if (previousLimit !== undefined && input.limit !== undefined && previousLimit !== input.limit) throw idConflict()
+  const limit = input.limit ?? l2BatchLimit
+  const status = worldStatus(data)
+  if (!row.messages.length || !status.enabled || !status.hasPublishedBlueprint || status.dnd) return { batch: null }
   if (lease) {
     if (lease.request !== request) return { batch: null }
   } else {
     if (input.trigger === 'background' && (status.isForceWakeWindow || row.deferred)) return { batch: null }
-    if (row.settled.some(item => item.digest === request)) return { batch: null }
+    if (settled) return { batch: null }
     lease = row.lease = {
       request, trigger: input.trigger, receipt: randomBytes(24).toString('base64url'),
-      expiresAt: now + l2LeaseMs, keys: row.messages.slice(0, l2BatchLimit).map(item => item.key),
+      expiresAt: now + l2LeaseMs, keys: row.messages.slice(0, limit).map(item => item.key), limit,
     }
     row.expiresAt = Math.max(row.expiresAt, lease.expiresAt)
   }
@@ -93,7 +100,7 @@ function settle(data: HouseData, now: number, input: V1L2Input<'settle'>, row: H
     row.deferred = true
   }
   delete row.lease
-  boundHistory(row.settled, { key, digest: lease.request, outcome: input.outcome, expiresAt: now + l2Retention })
+  boundHistory(row.settled, { key, digest: lease.request, outcome: input.outcome, expiresAt: now + l2Retention, limit: lease.limit })
   row.expiresAt = now + l2Retention
   return { applied: true }
 }
