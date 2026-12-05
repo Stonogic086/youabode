@@ -5,10 +5,10 @@ import type { BakedHouse, Blueprint } from '../house/types.ts'
 import { AuthGate } from './app/AuthGate.tsx'
 import { ColdStartView } from './app/ColdStartView.tsx'
 import { DesktopEditor } from './app/DesktopEditor.tsx'
-import { houseViewportFetch, useReadOnlyViewport } from './app/viewport.ts'
+import { createHouseViewportFetch, houseViewportFetch, useReadOnlyViewport } from './app/viewport.ts'
 import { buildFloorplanRooms, renderFloorplan } from './canvas/floorplan-renderer.ts'
 import { createHouseApiClient, HouseApiError } from './core/api-client.ts'
-import type { HouseConnectionState } from './core/api-client.ts'
+import type { HouseApiClientOptions, HouseConnectionState } from './core/api-client.ts'
 import type { DraftSnapshot, HouseBootstrap, HouseEvent, SaveAgentProfileRequest, SaveBakedPromptsRequest } from './core/http-protocol.ts'
 import { buildL3ExportLayout, exportL3Png } from './core/l3-export-layout.ts'
 import { Button, EmptyStateCard, SegmentedTabs, ToastBanner } from './design/primitives.tsx'
@@ -66,7 +66,9 @@ function CenterCard(props: ComponentProps<typeof EmptyStateCard>) {
   )
 }
 
-function App() {
+type HouseConsoleTransport = Pick<HouseApiClientOptions, 'fetch' | 'eventSource'>
+
+function App({ transport }: { transport: HouseConsoleTransport }) {
   const isMobile = useReadOnlyViewport()
   const [tab, setTab] = useState<'house' | 'schedule'>('house')
   const [authMode, setAuthMode] = useState<'loading' | 'page' | 'unlocked'>('loading')
@@ -92,12 +94,13 @@ function App() {
   }, [])
 
   const api = useMemo(() => createHouseApiClient({
-    fetch: houseViewportFetch,
+    fetch: transport.fetch ? createHouseViewportFetch(transport.fetch) : houseViewportFetch,
+    eventSource: transport.eventSource,
     onUnauthorized() {
       if (bootstrappedRef.current) setReauthOpen(true)
       else setAuthMode('page')
     },
-  }), [])
+  }), [transport])
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -348,6 +351,19 @@ function App() {
   )
 }
 
-ensureHouseStyles()
-const isGallery = new URLSearchParams(window.location.search).get('gallery') === '1'
-createRoot(document.getElementById('root')!).render(isGallery ? <DesignGallery /> : <App />)
+export function mountHouseConsole(container: HTMLElement, transport: HouseConsoleTransport = {}) {
+  ensureHouseStyles()
+  const root = createRoot(container)
+  root.render(<App transport={transport} />)
+  return () => root.unmount()
+}
+
+const standaloneRoot = document.getElementById('root')
+if (standaloneRoot) {
+  if (new URLSearchParams(window.location.search).get('gallery') === '1') {
+    ensureHouseStyles()
+    createRoot(standaloneRoot).render(<DesignGallery />)
+  } else {
+    mountHouseConsole(standaloneRoot)
+  }
+}

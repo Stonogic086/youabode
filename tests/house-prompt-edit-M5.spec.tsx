@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { act, type ReactNode } from 'react'
+import { act } from 'react'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { HouseCore } from '../src/house/core.ts'
 import { blueprintBootstrap, publishBlueprint, putBakedPrompts } from '../src/house/core-blueprints.ts'
@@ -12,11 +12,8 @@ import { parseImportedBlueprint, starterOneBedroom } from '../src/house/template
 import type { BakedHouse } from '../src/house/types.ts'
 import { DEFAULT_GRID_PIXELS } from '../src/house-web/core/editor-viewport.ts'
 import { HOUSE_API_ROUTES, type SaveBakedPromptsRequest } from '../src/house-web/core/http-protocol.ts'
-import '../src/house-web/main.tsx'
+import { mountHouseConsole } from '../src/house-web/main.tsx'
 
-const entry = vi.hoisted(() => ({ render: vi.fn<(element: ReactNode) => void>() }))
-vi.mock('react-dom/client', () => ({ createRoot: () => entry }))
-const { createRoot } = await vi.importActual<typeof import('react-dom/client')>('react-dom/client')
 const now = new Date(2026, 0, 1, 12).getTime()
 const room = { kind: 'roomView', roomId: 'r_bedroom', entryKey: 'from_op_11' } as const
 const furniture = { kind: 'furnitureView', anchorId: 'bed_double_1' } as const
@@ -136,9 +133,10 @@ async function mountLive() {
     throw new Error(`Unexpected ${init?.method} ${url}`)
   })
   vi.stubGlobal('fetch', transport)
-  const root = createRoot(document.body.appendChild(document.createElement('div')))
-  onTestFinished(() => { act(() => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals() })
-  await act(async () => root.render(entry.render.mock.calls[0]![0]))
+  const container = document.body.appendChild(document.createElement('div'))
+  let unmount: (() => void) | undefined
+  onTestFinished(() => { act(() => unmount?.()); document.body.replaceChildren(); vi.unstubAllGlobals() })
+  await act(async () => { unmount = mountHouseConsole(container) })
   return { data, writes, transport, events: events! }
 }
 

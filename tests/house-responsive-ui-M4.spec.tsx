@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react'
-import type { Root } from 'react-dom/client'
+import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { blueprintBootstrap, blueprintDraft, preparePublication, publishBlueprint, putSchedule } from '../src/house/core-blueprints.ts'
 import { normalizeBlueprintCoords } from '../src/house/geometry.ts'
@@ -11,13 +10,9 @@ import { createHouseApiClient, HOUSE_API_ROUTES as routes } from '../src/house-w
 import { houseViewportFetch } from '../src/house-web/app/viewport.ts'
 
 import * as editorViewport from '../src/house-web/core/editor-viewport.ts'
-import '../src/house-web/main.tsx'
+import { mountHouseConsole } from '../src/house-web/main.tsx'
 
-// Capture the entry's element once, then mount it into a fresh real React root per scenario.
-const entry = vi.hoisted(() => ({ render: vi.fn<(element: ReactNode) => void>() }))
-vi.mock('react-dom/client', () => ({ createRoot: () => entry }))
-const client = await vi.importActual<typeof import('react-dom/client')>('react-dom/client')
-let root: Root | undefined
+let unmount: (() => void) | undefined
 
 function viewport(initialWidth: number) {
   let width = initialWidth
@@ -59,14 +54,13 @@ async function mount(width: number, published = true, configure?: (data: ReturnT
   })
   vi.stubGlobal('fetch', fetch)
   document.body.innerHTML = '<div id="root"></div>'
-  root = client.createRoot(document.getElementById('root')!)
-  await act(async () => { root!.render(entry.render.mock.calls[0]![0]) })
+  await act(async () => { unmount = mountHouseConsole(document.getElementById('root')!, { fetch }) })
   expect(document.querySelector('[data-house-ready]')).toBeTruthy()
   return { media, fetch, data, events: events! }
 }
 
 afterEach(() => {
-  act(() => root?.unmount()); root = undefined
+  act(() => unmount?.()); unmount = undefined
   document.body.replaceChildren()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -98,7 +92,7 @@ it('starts read-only at phone width even with an existing cold-start draft, then
   expect(input('房屋名称')).toBeNull()
   expect(fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
   expect(media.listeners.size).toBe(1)
-  act(() => root!.unmount()); root = undefined
+  act(() => unmount?.()); unmount = undefined
   expect(media.listeners.size).toBe(0)
 })
 
