@@ -19,14 +19,17 @@
 | ![暂不可行](https://img.shields.io/badge/%E6%9A%82%E4%B8%8D%E5%8F%AF%E8%A1%8C-dc2626) | 宿主缺少关键扩展点或存在已知阻断 | 需写明具体阻断原因 |
 | ![尚无记录](https://img.shields.io/badge/%E5%B0%9A%E6%97%A0%E8%AE%B0%E5%BD%95-64748b) | 暂无公开实测登记或社区认领 | — |
 
-### 能力矩阵短码（对应 `GET /v1/meta` 特性位）
+### 核心能力短码（对应 `GET /v1/meta` 特性位）
 
 - `L0`：基础空间与作息上下文注入（`POST /v1/context` `snapshot` 模式）
 - `Cmd`：`/状态` 0 Token 确定性回复（`POST /v1/ingress`）
 - `Move`：AI 自主移动工具（`POST /v1/move` / `position_move`）
 - `Delta`：精准持久化增量 `[事件]` 游标与单次装修 Diff（`POST /v1/complete`；未开启时由 `snapshot` 闭环提供近期时间窗、装修黏性提醒与热聊顺延）
 - `L2`：通过 Sidecar 可选 HTTP 或 ESM 实现代收补发、`/强制唤醒` 与 `/new` 重锚
-- `op-Assets`：独立并列于 L 系列的非必选扩展，按需调用插件内图片（`GET /v1/assets/{id}`）
+
+### 可选扩展（`op` 组）
+
+- `op-Assets`（原 `Img`）：按需调用插件内图片，由 `GET /v1/assets/{id}` 返回 PNG 字节供宿主处理。
 
 单项取值统一使用：`✅` 实测通过 / `⚠️` 受限可用（须在卡片写明限制） / `❌` 不支持或未接 / `—` 未测试。其中 `op-Assets` 为独立并列于 L 系列的非必选档，不影响核心适配状态定级。
 
@@ -42,7 +45,7 @@
 
 | 平台 / 桥接插件 | 目标版本 | 适配形态 | 状态 | 能力矩阵 (`L0` / `Cmd` / `Move` / `Delta` / `L2` \| `op-Assets`) | 宿主改动 | 仓库 / Issue | 最后验证 |
 |---|---|---|---|---|---|---|---|
-| **AstrBot**（`astrbot_plugin_youabode`） | `v4.29.1`（`qq_official`） / 插件 `v0.1.0` / `youabode v0.1.1` 开发构建 | 独立 Star 插件（Python） | ![完全适配](https://img.shields.io/badge/%E5%AE%8C%E5%85%A8%E9%80%82%E9%85%8D-22c55e) | ✅ / ✅ / ✅ / ❌ / ✅ \| — | `0 改动` | 待公开（见下方详情卡） | 2026-12-06 |
+| **AstrBot**（`astrbot_plugin_youabode`） | `v4.29.1`（`qq_official`） / 插件 `v0.1.0` / `youabode v0.1.1` 开发构建 | 独立 Star 插件（Python） | ![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534) | ✅ / ✅ / ✅ / ❌ / ✅ \| ❌ | `0 改动` | 首发准备中 | 2026-12-06 |
 
 ### 优先关注队列（尚未登记实测，欢迎认领）
 
@@ -64,8 +67,8 @@
 
 - **目标版本**：宿主 `AstrBot v4.29.1`（`qq_official`）/ `astrbot_plugin_youabode v0.1.0` / `youabode v0.1.1` 开发构建
 - **适配形态**：独立 Star 插件（Python，纯 HTTP 调 Sidecar，独立插件仓待公开）
-- **当前状态**：![完全适配](https://img.shields.io/badge/%E5%AE%8C%E5%85%A8%E9%80%82%E9%85%8D-22c55e)
-- **能力实测**：`L0` ✅ | `Cmd` ✅ | `Move` ✅ | `Delta` ❌ | `L2` ✅ | `op-Assets` —
+- **当前状态**：![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534)，首发准备中，官方市场待提交审核。
+- **能力实测**：`L0` ✅ | `Cmd` ✅ | `Move` ✅ | `Delta` ❌ | `L2` ✅ | `op-Assets` ❌。房屋控制台仍可导出平面图。
 - **宿主改动**：`0 改动`
 - **最后验证**：2026-12-06（Node 24 + Python 3.12，QQ 官方 Bot 私聊与 AstrBot WebUI）。
 - **QQ 验收**：睡眠免打扰静默代收、自然醒补发、`/强制唤醒` 当轮模型回复、`/new` 切换后的房屋快照与旧批撤销通过。强制唤醒沿用 AstrBot 分段。QQ 未确认投递时，代收留待下一条新来信。
@@ -76,7 +79,7 @@
   3. `qq_official` 适配器在 C2C 私聊场景会自动前置合成 `@qq_official` 段，判 `shape` 时需忽略该合成段，同时保留 `Reply`/`Image`/`Video`/`Record`/`File` 的 `other` 判定；
   4. `on_llm_response` / `on_agent_done` 均早于历史落库，`Delta` 保持关闭，聊天使用 `snapshot`（近期动态、装修提醒和热聊顺延）；
   5. ⚠️ 群聊发送经过自动测试，群聊真机和其他适配器的 L2 待验证。QQ 主动发送受平台限制。分段补发中途失败时，下一轮可能重复已送达的段落。
-- **安装 / 接线入口**：接线规范见 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 专项卡 A；独立 Star 插件仓公开后将补充一键安装地址。
+- **安装 / 接线入口**：插件仓公开后可用仓库地址安装；市场审核通过后可在客户端搜索「筑由」安装。完整功能需要 AstrBot `v4.29.1` 或以上版本及兼容的 Node.js。其他宿主的接线方法见 [适配指南](../ADAPTION_GUIDE.md)。
 
 ---
 
