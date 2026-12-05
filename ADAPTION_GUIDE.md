@@ -14,11 +14,11 @@
 | **L1-Cmd**（独立） | `POST /v1/ingress` | `/状态` **0 模型调用**直出确定性文案（不做 `/房屋` 看图，不做 `house_status` 工具兜底） | AstrBot/MaiBot 纯外挂；DSH 桥**征得同意后**最小改桥 |
 | **L1-Move**（独立） | `POST /v1/move` | AI 聊天中自主换房/换落脚点/换活动（服务端跨重启幂等） | 主流平台纯外挂均可开 |
 | **L1-Delta**（独立） | `POST /v1/complete` + `delta` | 精准不重不漏的增量 `[事件]` 游标与单次装修 diff（依赖已持久化回执） | 仅宿主能证明“回复已持久化”且需精准游标时开启；否则直接走 L0 `snapshot` 闭环 |
-| **L2（深度融合）** | 同仓 ESM 内核库（非首接） | 真·睡眠免打扰代收补发、`/强制唤醒`、`/new` 历史截断重锚 | 默认**不交 Flash 实施**；仅重度 TS/DSH 自研宿主选用 |
+| **L2（深度融合）** | [可选 L2 HTTP](./docs/house-v1-l2.md) 或同仓 ESM 内核 | 睡眠免打扰代收补发、`/强制唤醒`、`/new` 重锚 | 优先用已验证适配器；新平台须单独验证宿主能力 |
 | **op-Assets**（独立非必选） | `GET /v1/assets/{id}` | 按需**调用插件内图片**（独立并列于 L 系列） | 仅宿主支持原生图片字节发送且确实需要调用插件内图片时选开 |
 
 ### 硬红线（停手线）
-1. **非 DSH 平台（AstrBot / MaiBot / 通用框架）**：严格 **0 改动宿主核心源码**。每项能力 ≤ 60 行胶水；全插件手写 ≤ 2 文件、≤ 150 行（不含 manifest）；禁自建跨轮异步状态机或消息重放队列。超线即标 `C` 降级。
+1. **非 DSH 平台**：严格 **0 改动宿主核心源码**。按本文从零快速接线时，每项 ≤ 60 行、全插件 ≤ 2 文件 / 150 行（不含 manifest），超出标 `C`。新接 L2 时复用 Sidecar 代收，禁自建状态机或重放队列。
 2. **DSH 系桥插件（`@xmanrui/dsh-im` / `luyanci/dsh-im` 等）**：
    - 默认 **0 改源码**完成 **L0 + L1-Move**（纯 DSH 插件）。
    - 若需 **L1-Cmd（`/状态` 0 模型拦截）**，**必须先征求用户同意是否改桥源码**；同意后仅在指定桥接文件打约 15 行最小补丁调 `POST /v1/ingress`，不得把 `HouseCore` 硬嵌进 `.mjs`。
@@ -58,7 +58,7 @@ Sidecar地址与API Major = __   禁用/卸载路径 = __
 - **会话键 `scope`**：宿主派生不透明字符串，区分机器人/人格/群或私聊/会话世代（如 `botA:pX:group:42:c3`）。**群私不得共享 `scope`**。
 
 ### 3.1 L0 必接端点
-1. **`GET /v1/meta`**（初始化调一次）：返回 `{ apiMajor:1, ready:true, published:true, features:{cmd,move,delta,assets}, commands:[{name:"/状态",kind:"status"}], toolSchema?:{...}, snapshotDefaults?:{recentWindowHours:12,maxRecentEvents:8,remodelStickyTurns:3,remodelStickyMinutes:30} }`。`published:false` 表示 WebUI 尚未发布图纸（正常状态）。**向后兼容约定**：适配器仅在 `meta.snapshotDefaults` 为对象时，才向 `/v1/context` 下发可选 `snapshot` 参数，避免连旧版 Sidecar 时被 `z.strictObject` 拒收。
+1. **`GET /v1/meta`**（初始化调一次）：返回 `apiMajor`、`ready`、`published`、`features`、`commands` 和可选的 `toolSchema`、`snapshotDefaults`。`published:false` 表示 WebUI 尚未发布图纸。仅当 `snapshotDefaults` 为对象时，才向 `/v1/context` 下发可选 `snapshot` 参数，兼容旧版 Sidecar。
 2. **`POST /v1/context`**（确定调用 LLM 前调一次）：
    - 请求：`{"scope":"...","turnId":"r18","mode":"snapshot","layout":"split"}`；可按需附带 `snapshot:{"recentWindowHours":12,"maxRecentEvents":8,"remodelStickyTurns":3,"remodelStickyMinutes":30,"touchActivity":true}`（`recentWindowHours` 0–24、`maxRecentEvents` 0–20、`remodelStickyTurns` 0–10、`remodelStickyMinutes` 0–1440；设 `0` 禁用对应项；`delta` 模式下传 `snapshot` 返 `400`）。单文本槽宿主（如 MaiBot Replyer）传 `"layout":"singleTurn"`，服务端预合并进 `turnBlock`（`systemBlock` 为 `""`），**插件禁改写文案**。
    - 响应：`{"systemBlock":"【你住在这样一间房子里】...","systemRev":"s7","turnBlock":"[当前状态] ...","images":[]}`。
@@ -71,6 +71,10 @@ Sidecar地址与API Major = __   禁用/卸载路径 = __
 
 ### 3.3 `op-` 独立非必选端点（并列于 L 系列）
 6. **`GET /v1/assets/{id}`**（**`op-Assets`**）：携 Bearer 调用插件内图片字节交给宿主原生图片接口；**禁发带鉴权 URL 到聊天或外部服务**。
+
+### 3.4 L2 独立接线
+
+仅在 `features.l2: true` 时接入[代收与重锚协议](./docs/house-v1-l2.md)。宿主须验证发模前能阻断、能触发原生模型回复、能确认平台受理，以及能观察原生会话切换。主动推送失败时，等下一条来信再补。宿主注入模型的文案须对齐原生接入，接口返回的文案原样透传。
 
 ---
 
@@ -112,10 +116,11 @@ curl --fail-with-body --max-time 2 -H "Authorization: Bearer $HOUSE_TOKEN" -H 'C
 
 ## 六、四大主流项目专项适配卡
 
-### 卡 A：AstrBot（已实测 `v4.29.1` + `qq_official`；基线 `v4.30.2` + OneBot v11）
-- **推荐**：**L0 + L1-Cmd + L1-Move**（纯 Star 插件，**0 改宿主**；`op-Assets` 独立非必选）。
-- **接法**：L0 用 `@filter.on_llm_request()` 追 `systemBlock` 到 `req.system_prompt`，`turnBlock` 包装 `TextPart(text=turnBlock).mark_as_temp()` 放 `req.extra_user_content_parts`，并按 `meta.snapshotDefaults` 兼容透传可配 `snapshot_recent_window_hours`（默认 12）/ `snapshot_max_recent_events`（默认 8）即享完整 `snapshot` 闭环（近期动态、3 轮/30 分钟装修黏性提醒、热聊顺延）；L1-Cmd 基于 `event.get_messages()` 原始消息段判 `shape`/`@本Bot` 与精确 `/状态`（不受 `wake_prefix: ["/"]` 剥离影响），收到 `reply` 先 `yield event.plain_result(...)` 再 `event.stop_event()`；L1-Move 用 `FunctionTool`（核对 persona 工具白名单）。
-- **避坑**：① 若 `cmd_config.json` 启用 `plugin_set` 白名单，须把插件名加入其中（或设为 `["*"]`），否则框架跳过所有事件与发模钩子；② `qq_official` C2C 私聊会前置合成 `@qq_official` 段，判 `shape` 须忽略该段而对 `Reply`/`Image` 等仍判 `other`；③ `after_message_sent`/`on_llm_response` 非持久化证明，**不开 Delta**；④ `unified_msg_origin` 隔离模式群尾段可能含用户 ID，构造 `scope` 明确分群私；清理写 `terminate()`，禁同时定义 `__del__`。
+### 卡 A：AstrBot（`v4.29.1` + `qq_official` 实测）
+- **推荐**：使用独立 Star 插件接入 **L0 + L1-Cmd + L1-Move + L2**，宿主源码零改动。侧栏与 QQ 的实测边界见[适配情况](./docs/adaption-status.md)。
+- **基础接法**：在 `on_llm_request` 追加 `systemBlock`，用 `TextPart.mark_as_temp()` 放入临时 `turnBlock`。从 `event.get_messages()` 判断原始 `/状态`、群 `@` 与消息形态。通过 `FunctionTool` 注册移动工具并核对工具白名单。
+- **L2 接法**：宿主先完成权限与命令判断，再调用 Sidecar 代收。唤醒与首条来信补发走原生模型与分段发送，QQ 回执确认后才清该批。自然醒优先主动补发，失败后等待来信。原生 `/new` 切换成功后重锚。
+- **避坑**：检查 `plugin_set`、`wake_prefix` 剥离 `/` 和 C2C 合成的 `@qq_official` 段。`after_message_sent` 不提供历史持久化证明，保持 `snapshot`。其他适配器的 L2 需另行验证。
 
 ### 卡 B：MaiBot（`v1.4.9` + `maibot-plugin-sdk v2.23.0`）
 - **推荐**：**L0 + L1-Cmd**（纯插件 `_manifest.json` + `plugin.py` 继承 `MaiBotPlugin`，**0 改宿主**；按需加 Move）。
@@ -147,4 +152,4 @@ curl --fail-with-body --max-time 2 -H "Authorization: Bearer $HOUSE_TOKEN" -H 'C
 | **未启用 L1-Move（`/v1/move` 标 C）** | **bot 聊天时没法自己主动换房间或换位置干活**，只能跟着 24 小时作息表按点自动切换；bot 看到的文案里也不会出现移动工具提示，不会瞎说自己要搬过去。 |
 | **未启用 L1-Delta（`/v1/complete` 未开，走 `snapshot`）** | 近期动态、装修改动提醒和热聊顺延都**已由 `snapshot` 闭环自动提供**，日常聊天的体感差别很小；唯一区别在于它按**时间窗 + 黏性轮次/时长**回看，不像 `delta` 那样能精准记录“某条消息有没有永久存进聊天记录”，所以：① 如果超过 12 小时（或设定的时间窗）没说话，更早之前的活动流水不会一直攒着补发；② 装修改动提醒超出 3 轮或 30 分钟后会自动停播，不会永久写进历史对话里。 |
 | **未启用 op-Assets（`/v1/assets/{id}` 未接或标 C）** | 无法在宿主侧自动**调用插件内图片**，仅走纯文字交互（属于独立非必选能力，不影响正常空间感知与网页端导出平面图）。 |
-| **未接入 L2（未深度嵌入 `HouseCore`）** | ① **在作息里开了「免打扰」也不会有实际拦截反应**（睡觉期间发消息 bot 仍会立刻回，不会暂存等醒后再看，但文案里 bot 仍知道自己在睡觉）；<br>② **`/强制唤醒` 命令不能用**；<br>③ 开新对话（`/new`）或聊天太长，上下文被截断/压缩时，不会触发专门空间和事件记忆补全，bot可能会忘了曾经的一些活动事件和房屋感知。 |
+| **未接入 L2** | 作息里的睡眠状态仍会提供给机器人。普通消息照常进入聊天，睡眠代收、`/强制唤醒` 与 `/new` 的代收重锚不生效。 |

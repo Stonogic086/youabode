@@ -19,6 +19,8 @@ node package/cli.mjs --data-dir "$HOME/.youabode/data" --features cmd,move
 curl --fail -H "Authorization: Bearer $HOUSE_API_TOKEN" http://127.0.0.1:18790/v1/meta
 ```
 
+支持睡眠代收的宿主可用 `--features cmd,move,l2` 启动，通过 `/v1/meta` 确认 `features.l2`。Sidecar 暂存留言，宿主负责唤醒后的模型回复和聊天投递。接线细节见源码仓的 `docs/house-v1-l2.md`。
+
 ## 重试、回执、快照窗口与图片
 
 - `snapshot` 闭环无需 `delta` 回执，也不创建 `session_ledger_*`。近期动态默认投影最近 12 小时内最多 8 条记录（`touchActivity: false` 时纯只读投影且不刷新活跃时间）；各 `scope` 的装修变化黏性状态（默认最多保留 3 轮或 30 分钟，先到者止）持久化于 `idempotency.v1.json`，闲置 7 天过期、最多保留 2,048 个活跃 `scope`。

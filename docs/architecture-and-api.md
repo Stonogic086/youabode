@@ -125,7 +125,7 @@ import {
 | **L1-Delta** | `delta` | `/v1/context`（`delta`）、`/v1/complete` | **仅宿主可确认回复持久化且需精确游标时启用**；否则用 `snapshot` |
 | **op-Assets** | `assets` | `/v1/assets/{id}` | 并列于 L 系列的独立非必选档：宿主支持原生图片字节处理并需调用插件内图片时按需选开（切勿向聊天输出私有接口 URL） |
 
-> 可选 L2 HTTP 接线详见 [代收与重锚协议](./house-v1-l2.md)。
+> `l2` 为可选 HTTP 能力。睡眠代收、唤醒补发与新会话重锚见[协议](./house-v1-l2.md)。
 >
 > `features.events` 恒为 `false`（`GET /v1/events` 返回 `403`）；控制台 SSE 不是机器订阅协议。
 
