@@ -2,6 +2,11 @@ import { isUtf8 } from 'node:buffer';
 
 export const MAX_LINES = 800;
 export const MAX_STAGED_BYTES = 20_000;
+export const MAX_MARKDOWN_STAGED_BYTES = 40_000;
+
+export function stagedByteLimit(path) {
+  return path.toLowerCase().endsWith('.md') ? MAX_MARKDOWN_STAGED_BYTES : MAX_STAGED_BYTES;
+}
 
 export function pathExemption(path) {
   if (path === 'pnpm-lock.yaml') return 'generated pnpm dependency lock';
@@ -26,7 +31,12 @@ export function inspectFile(path, bytes, checkStagedBytes = false) {
   if (exempt) return { exempt };
   if (bytes.includes(0) || !isUtf8(bytes)) return { exempt: 'binary content' };
   const lines = countLines(bytes);
-  const excessByteCount = checkStagedBytes && bytes.length > MAX_STAGED_BYTES ? bytes.length : undefined;
+  const byteLimit = stagedByteLimit(path);
+  const excessByteCount = checkStagedBytes && bytes.length > byteLimit ? bytes.length : undefined;
   if (lines <= MAX_LINES && excessByteCount === undefined) return { lines };
-  return { lines, violation: true, ...(excessByteCount === undefined ? {} : { byteCount: excessByteCount }) };
+  return {
+    lines,
+    violation: true,
+    ...(excessByteCount === undefined ? {} : { byteCount: excessByteCount, byteLimit }),
+  };
 }

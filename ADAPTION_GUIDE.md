@@ -10,12 +10,11 @@
 
 | 档位 | 包含端点 | 交付效果 | 适用范围 |
 |---|---|---|---|
-| **L0（零侵入闭环）** | `GET /v1/meta`<br>`POST /v1/context`（`snapshot`） | 完整 WebUI 编辑器/实况；AI 实时感知户型、位置/活动/睡眠/作息备注、近期动态时间窗（12h/8 条）、装修变化黏性提醒（3 轮/30 分钟）与热聊作息顺延 | **所有宿主 0 改源码直通**（仅需 1 个发模前注入钩子） |
+| **L0（零侵入闭环）** | `GET /v1/meta`<br>`POST /v1/context`（默认 `snapshot`；持久化宿主可选 `delta` + `POST /v1/complete`） | 完整 WebUI 编辑器/实况；AI 实时感知户型、位置/活动/睡眠/作息备注、近期动态时间窗（12h/8 条）、装修变化黏性提醒（3 轮/30 分钟）与热聊作息顺延（`delta` 提供精确游标与单次 diff） | **所有宿主 0 改源码直通**（仅需 1 个发模前注入钩子；开 `delta` 须能证明回复已持久化） |
 | **L1-Cmd**（独立） | `POST /v1/ingress` | `/状态` **0 模型调用**直出确定性文案（不做 `/房屋` 看图，不做 `house_status` 工具兜底） | AstrBot/MaiBot 纯外挂；DSH 桥**征得同意后**最小改桥 |
 | **L1-Move**（独立） | `POST /v1/move` | AI 聊天中自主换房/换落脚点/换活动（服务端跨重启幂等） | 主流平台纯外挂均可开 |
-| **L1-Delta**（独立） | `POST /v1/complete` + `delta` | 精准不重不漏的增量 `[事件]` 游标与单次装修 diff（依赖已持久化回执） | 仅宿主能证明“回复已持久化”且需精准游标时开启；否则直接走 L0 `snapshot` 闭环 |
-| **L2（深度融合）** | [可选 L2 HTTP](./docs/house-v1-l2.md) 或同仓 ESM 内核 | 睡眠免打扰代收补发、`/强制唤醒`、`/new` 重锚 | 优先用已验证适配器；新平台须单独验证宿主能力 |
-| **op-Assets**（独立非必选） | `GET /v1/assets/{id}` | 按需**调用插件内图片**（独立并列于 L 系列） | 仅宿主支持原生图片字节发送且确实需要调用插件内图片时选开 |
+| **L2（深度融合）** | [可选 L2 HTTP](./docs/house-v1-l2.md) 或同仓 ESM 内核 | 睡眠免打扰代收补发、`/强制唤醒`、`/new` 重锚；通过 L0+L1+L2 即完成“核心全能力适配” | 优先用已验证适配器；新平台须单独验证宿主能力 |
+| **可选扩展**（扁平标签） | `mountHouseConsole`（`面板嵌入`）等通用可选切面 | 宿主后台内嵌筑由控制台等依赖特定宿主形态的加分体验；缺失不扣核心分、不做二级分级 | 按需选接；无对应正式功能的预留接口（如 `GET /v1/assets/{id}`）不计入核心评级 |
 
 ### 硬红线（停手线）
 1. **非 DSH 平台**：严格 **0 改动宿主核心源码**。按本文从零快速接线时，每项 ≤ 60 行、全插件 ≤ 2 文件 / 150 行（不含 manifest），超出标 `C`。新接 L2 时复用 Sidecar 代收，禁自建状态机或重放队列。
@@ -38,16 +37,15 @@ Sidecar地址与API Major = __   禁用/卸载路径 = __
 能力项                       A/B/C  已核实源码路径/官方符号     备注/反例
 1. Sidecar连通与独立dataDir  _      _______________________     端口/容器网络
 2. 稳定scope/ACL/群私隔离    _      _______________________     区分群与私聊
-3. 发模前单次上下文注入(L0)  _      _______________________     不污染旁路任务
+3. 发模前单次上下文注入(L0: snapshot/delta) _ ___________________ 默认snapshot；能证持久化才开delta
 4. 命令拦截并阻断LLM(Cmd)    _      _______________________     群@判定/前缀冲突
 5. 工具注册与真实turnId(Move)_      _______________________     无turnId标C
-6. 持久化终态回执(Delta)     _      _______________________     仅发送成功不算A
-7. 调用插件内图片(op-Assets)   _      _______________________     独立非必选；无则关
+6. 可选扩展(如面板嵌入)       _      _______________________     独立非必选；无则留空
 
-最终目标：L0(必填) + 启用L1 = []   op-系列 = []   放弃项 = []   手写文件(≤2) = []
+最终目标：L0(必填，mode=snapshot|delta) + 启用L1 = []   可选扩展 = []   放弃项 = []   手写文件(≤2) = []
 ```
 
-> **判级铁律**：第 1~3 项为 A/B 即可完成 **L0**；第 4~6 项各自独立、第 7 项（`op-` 档）独立并列且非必选，缺哪项关哪项，**绝不为凑功能改坏宿主**。
+> **判级铁律**：第 1~3 项为 A/B 即完成 **L0**（默认 `snapshot`，仅能证明回复已持久化时可选 `delta`）；第 4~5 项各自独立、第 6 项（可选扩展）扁平非必选，缺哪项关哪项，**绝不为凑功能改坏宿主**。
 
 ---
 
@@ -58,23 +56,24 @@ Sidecar地址与API Major = __   禁用/卸载路径 = __
 - **会话键 `scope`**：宿主派生不透明字符串，区分机器人/人格/群或私聊/会话世代（如 `botA:pX:group:42:c3`）。**群私不得共享 `scope`**。
 
 ### 3.1 L0 必接端点
-1. **`GET /v1/meta`**（初始化调一次）：返回 `apiMajor`、`ready`、`published`、`features`、`commands` 和可选的 `toolSchema`、`snapshotDefaults`。`published:false` 表示 WebUI 尚未发布图纸。仅当 `snapshotDefaults` 为对象时，才向 `/v1/context` 下发可选 `snapshot` 参数，兼容旧版 Sidecar。
+1. **`GET /v1/meta`**（初始化调一次）：返回 `apiMajor`、`ready`、`published`、`features`、`commands` 和可选的 `toolSchema`、`snapshotDefaults`（开 `l2` 时同步返回 `l2Options: { claimLimit: true }`）。`commands` 动态反映用户在控制台「设置 → 通用」配置的命令别名（开 `cmd` 含 `kind:"status"`，开 `l2` 含 `kind:"force_wake"`），宿主应优先按 `kind` 读取生效命令名而非写死字符串。`published:false` 表示 WebUI 尚未发布图纸。仅当 `snapshotDefaults` 为对象时，才向 `/v1/context` 下发可选 `snapshot` 参数，兼容旧版 Sidecar。
 2. **`POST /v1/context`**（确定调用 LLM 前调一次）：
    - 请求：`{"scope":"...","turnId":"r18","mode":"snapshot","layout":"split"}`；可按需附带 `snapshot:{"recentWindowHours":12,"maxRecentEvents":8,"remodelStickyTurns":3,"remodelStickyMinutes":30,"touchActivity":true}`（`recentWindowHours` 0–24、`maxRecentEvents` 0–20、`remodelStickyTurns` 0–10、`remodelStickyMinutes` 0–1440；设 `0` 禁用对应项；`delta` 模式下传 `snapshot` 返 `400`）。单文本槽宿主（如 MaiBot Replyer）传 `"layout":"singleTurn"`，服务端预合并进 `turnBlock`（`systemBlock` 为 `""`），**插件禁改写文案**。
    - 响应：`{"systemBlock":"【你住在这样一间房子里】...","systemRev":"s7","turnBlock":"[当前状态] ...","images":[]}`。
    - 语义：`snapshot` 无需 `ack`，也不建 `delta` 账本；默认（`touchActivity !== false`）刷新热聊顺延计时，并输出滑动窗口 `[事件]` 与按 `scope` 黏性保持（3 轮或 30 分钟先到者止、同 `turnId` 重试不扣轮次）的装修 Diff；设 `touchActivity: false` 时纯内存只读投影且不落盘。未开 `L1-Move` 自动剔除移动提示；未发布图纸返回空串，跳过注入。
+3. **`POST /v1/complete`**（**L0-Delta 可选回执**）：仅 `mode:"delta"` 返回了 `receipt` 且宿主确认回复**已持久化**时调用：`{"scope":"...","turnId":"r18","receipt":"...","completedAt":"2026-12-03T12:00:00.000Z"}` → `{"applied":true}`。中断/超时/仅发送成功均**不可**调用。
 
 ### 3.2 L1 独立增强端点（按需选接）
-3. **`POST /v1/ingress`**（**L1-Cmd**）：宿主先完成自发过滤、ACL 与群 `@` 检查，请求 `{"scope":"...","eventId":"m17","text":"/状态","shape":"addressedPlain","addressed":true}`（`shape`: `plain` 私聊纯文本 / `addressedPlain` 群恰 `@本Bot` 纯文本 / `other` 含引用图音混排）。响应 `decision` 为 `reply` 时原路发 `replyText` 并**立即阻断 LLM**；`suppress` 静默阻断；`pass` 原样放行。
-4. **`POST /v1/move`**（**L1-Move**）：只把 `meta.toolSchema` 暴露给模型；`scope/turnId/callId` 由宿主可信上下文注入。请求 `{"scope":"...","turnId":"r18","callId":"c1","args":{"room":"客厅","anchor":"沙发","activity":"看电视"}}` → 返回 `{"ok":true,"moveType":"room_change","feedbackText":"..."}` 直接回传模型（跨重启幂等，同 `callId` 改参返 `409`）。
-5. **`POST /v1/complete`**（**L1-Delta**）：仅 `mode:"delta"` 返回了 `receipt` 且宿主确认回复**已持久化**时调用：`{"scope":"...","turnId":"r18","receipt":"...","completedAt":"2026-12-03T12:00:00.000Z"}` → `{"applied":true}`。中断/超时/仅发送成功均**不可**调用。
+4. **`POST /v1/ingress`**（**L1-Cmd**）：宿主先完成自发过滤、ACL 与群 `@` 检查，请求 `{"scope":"...","eventId":"m17","text":"/状态","shape":"addressedPlain","addressed":true}`（`shape`: `plain` 私聊纯文本 / `addressedPlain` 群恰 `@本Bot` 纯文本 / `other` 含引用图音混排）。响应 `decision` 为 `reply` 时原路发 `replyText` 并**立即阻断 LLM**；`suppress` 静默阻断；`pass` 原样放行。
+5. **`POST /v1/move`**（**L1-Move**）：只把 `meta.toolSchema` 暴露给模型；`scope/turnId/callId` 由宿主可信上下文注入。请求 `{"scope":"...","turnId":"r18","callId":"c1","args":{"room":"客厅","anchor":"沙发","activity":"看电视"}}` → 返回 `{"ok":true,"moveType":"room_change","feedbackText":"..."}` 直接回传模型（跨重启幂等，同 `callId` 改参返 `409`）。
 
-### 3.3 `op-` 独立非必选端点（并列于 L 系列）
-6. **`GET /v1/assets/{id}`**（**`op-Assets`**）：携 Bearer 调用插件内图片字节交给宿主原生图片接口；**禁发带鉴权 URL 到聊天或外部服务**。
+### 3.3 可选扩展与预留切面
+6. **面板嵌入**（可选扩展）：`house-web/app.js` 导出 `mountHouseConsole(container, transport)`，支持带管理后台的宿主按需挂载筑由控制台（传入代理 `fetch` 与 `eventSource`）。作为推荐可观测性实践，宿主还可传入可选的 `transport.adapterLogs`（`fetchRecent` / `subscribe`），将脱敏后的 `[adapter/*]` 内存日志与主仓 `[core/*]` 日志混编进「设置 → 日志」视窗及一键导出 `.log` 文件（不单列矩阵扩展标签；主仓离线时仍可降级导出适配层日志）。建议胶水层统一写宿主原生日志器并打印响应头 `X-Request-Id` 与错误码，方便一秒区分主仓与适配层故障。
+7. **`GET /v1/assets/{id}`**（协议预留切面）：暂未对应正式产品功能，不计入核心评级；若启用 `assets`，须携 Bearer 获取图片字节交给宿主原生图片接口，**禁发带鉴权 URL 到聊天或外部服务**。
 
 ### 3.4 L2 独立接线
 
-仅在 `features.l2: true` 时接入[代收与重锚协议](./docs/house-v1-l2.md)。宿主须验证发模前能阻断、能触发原生模型回复、能确认平台受理，以及能观察原生会话切换。主动推送失败时，等下一条来信再补。宿主注入模型的文案须对齐原生接入，接口返回的文案原样透传。
+仅在 `features.l2: true` 时接入[代收与重锚协议](./docs/house-v1-l2.md)。宿主须验证发模前能阻断、能触发原生模型回复、能确认平台受理，以及能观察原生会话切换。唤醒与补发轮建议先以 `snapshot.touchActivity: false` 读取只读屋况，待确认投递后交由 `settle(delivered)` 刷新热聊时间；`reanchor` 会同步清理旧代次待补发与快照装修提醒状态。主动推送失败时，等下一条来信再补。宿主注入模型的文案须对齐原生接入，接口返回的文案原样透传。
 
 ---
 
@@ -111,14 +110,15 @@ curl --fail-with-body --max-time 2 -H "Authorization: Bearer $HOUSE_TOKEN" -H 'C
 | `/状态` 触发 LLM 或回两次 | 对照同 `eventId` 日志与 LLM 计数 | 确认调平台阻断方法且无前缀冲突；无阻断权关 Cmd |
 | 移动工具无效或报错 | 查 `meta.features.move`、工具白名单与 `turnId/callId` | 补可信 `turnId` 或关 Move（作息仍自动走动） |
 | 装修 diff 丢失 / 不顺延 | 查是否误把“发送成功”当“已持久化”提前 ack，或检查 `remodelStickyTurns` / 窗口参数 | 非持久化宿主立即关 Delta 走 `snapshot` 闭环（默认带 3 轮/30 分钟黏性提醒与热聊顺延） |
+| 偶发异常 / 难区分主仓还是胶水问题 | 在控制台「设置 → 日志」开启 30 分钟详细追踪并一键导出 `.log`（≤ 1.8 MiB），对照同一 `req=` 号 | `[core/*]` 5xx/存储报错归主仓；`[adapter/*]` 超时/4xx/平台发送报错归适配层或宿主；启动崩溃看宿主日志 `[youabode.*]` |
 
 ---
 
 ## 六、四大主流项目专项适配卡
 
 ### 卡 A：AstrBot（`v4.29.1` + `qq_official` 实测）
-- **推荐**：使用独立 Star 插件接入 **L0 + L1-Cmd + L1-Move + L2**，宿主源码零改动。侧栏与 QQ 的实测边界见[适配情况](./docs/adaption-status.md)。
-- **基础接法**：在 `on_llm_request` 追加 `systemBlock`，用 `TextPart.mark_as_temp()` 放入临时 `turnBlock`。从 `event.get_messages()` 判断原始 `/状态`、群 `@` 与消息形态。通过 `FunctionTool` 注册移动工具并核对工具白名单。
+- **推荐**：使用独立 Star 插件接入 **L0 + L1-Cmd + L1-Move + L2 + `面板嵌入`**，宿主源码零改动；既支持插件内置托管（下载并校验主仓发行包一键拉起），也支持连接外部既有 Sidecar。侧栏与 QQ 的实测边界见[适配情况](./docs/adaption-status.md)。
+- **基础接法**：在 `on_llm_request` 追加 `systemBlock`，用 `TextPart.mark_as_temp()` 放入临时 `turnBlock`。从 `event.get_messages()` 结合 `/v1/meta` 的动态命令别名判断 `/状态`、`/强制唤醒`、群 `@` 与消息形态。通过 `FunctionTool` 注册移动工具并核对工具白名单。管理后台通过 `mountHouseConsole` 将总览、装修、作息与设置（命令别名/实时日志）挂入 AstrBot 扩展侧栏，并经 `adapterLogs` 桥接混编适配层日志与托管 Sidecar `stderr`（主仓离线时支持侧栏兜底下载诊断日志）。
 - **L2 接法**：宿主先完成权限与命令判断，再调用 Sidecar 代收。唤醒与首条来信补发走原生模型与分段发送，QQ 回执确认后才清该批。自然醒优先主动补发，失败后等待来信。原生 `/new` 切换成功后重锚。
 - **避坑**：检查 `plugin_set`、`wake_prefix` 剥离 `/` 和 C2C 合成的 `@qq_official` 段。`after_message_sent` 不提供历史持久化证明，保持 `snapshot`。其他适配器的 L2 需另行验证。
 
@@ -142,7 +142,7 @@ curl --fail-with-body --max-time 2 -H "Authorization: Bearer $HOUSE_TOKEN" -H 'C
 
 ## 七、接口术语转换（向用户汇报结果必读）
 
-体检确认或接线交付时，**禁止只甩 `L0/L1-Delta/snapshot/singleTurn` 等技术黑话**，必须按下面映射把结果翻译成用户一眼懂的**「能怎么交互 + bot 看到的文案效果差异」**：
+体检确认或接线交付时，**禁止只甩 `L0/snapshot/delta/singleTurn` 等技术黑话**，必须按下面映射把结果翻译成用户一眼懂的**「能怎么交互 + bot 看到的文案效果差异」**：
 
 | 技术状态 / 降级项 | 转换为用户听得懂的话（限定：可交互项 + bot 看到的文案效果） |
 |---|---|
@@ -150,6 +150,6 @@ curl --fail-with-body --max-time 2 -H "Authorization: Bearer $HOUSE_TOKEN" -H 'C
 | **启用 `layout:"singleTurn"`（单槽合并）** | 因当前平台没有独立的系统提示词槽位，bot 每轮只看到**精简版房屋概览 + 当前状态**，看不到完整的逐房详细说明（但不影响日常感知当前房间与家具）。 |
 | **未启用 L1-Cmd（`/v1/ingress` 标 C）** | 聊天里的 **`/状态` 命令不能用**；发了要么没反应，要么会被当成普通聊天交给大模型回复，既花 Token 也可能把正在睡觉的 bot 吵醒。 |
 | **未启用 L1-Move（`/v1/move` 标 C）** | **bot 聊天时没法自己主动换房间或换位置干活**，只能跟着 24 小时作息表按点自动切换；bot 看到的文案里也不会出现移动工具提示，不会瞎说自己要搬过去。 |
-| **未启用 L1-Delta（`/v1/complete` 未开，走 `snapshot`）** | 近期动态、装修改动提醒和热聊顺延都**已由 `snapshot` 闭环自动提供**，日常聊天的体感差别很小；唯一区别在于它按**时间窗 + 黏性轮次/时长**回看，不像 `delta` 那样能精准记录“某条消息有没有永久存进聊天记录”，所以：① 如果超过 12 小时（或设定的时间窗）没说话，更早之前的活动流水不会一直攒着补发；② 装修改动提醒超出 3 轮或 30 分钟后会自动停播，不会永久写进历史对话里。 |
-| **未启用 op-Assets（`/v1/assets/{id}` 未接或标 C）** | 无法在宿主侧自动**调用插件内图片**，仅走纯文字交互（属于独立非必选能力，不影响正常空间感知与网页端导出平面图）。 |
+| **L0 采用 `snapshot`（未开 `delta`）** | 近期动态、装修改动提醒和热聊顺延都**已由 `snapshot` 闭环自动提供**，日常聊天的体感差别很小；唯一区别在于它按**时间窗 + 黏性轮次/时长**回看，不像 `delta` 那样能精准记录“某条消息有没有永久存进聊天记录”，所以：① 如果超过 12 小时（或设定的时间窗）没说话，更早之前的活动流水不会一直攒着补发；② 装修改动提醒超出 3 轮或 30 分钟后会自动停播，不会永久写进历史对话里。 |
+| **未启用可选扩展（如面板嵌入）** | 无法在宿主管理后台内嵌房屋控制台，直接打开独立网页控制台（默认 `http://127.0.0.1:18790/`）即可，完整核心体验不受影响。 |
 | **未接入 L2** | 作息里的睡眠状态仍会提供给机器人。普通消息照常进入聊天，睡眠代收、`/强制唤醒` 与 `/new` 的代收重锚不生效。 |

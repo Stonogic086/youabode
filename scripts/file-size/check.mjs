@@ -13,7 +13,10 @@ export function checkSize({ root = repositoryRoot(), mode = 'worktree', input = 
       if (!result.exempt) checked++;
       if (result.violation) {
         const finding = { path, lines: result.lines, context };
-        if (result.byteCount !== undefined) finding.byteCount = result.byteCount;
+        if (result.byteCount !== undefined) {
+          finding.byteCount = result.byteCount;
+          finding.byteLimit = result.byteLimit;
+        }
         violations.push(finding);
       }
     }
@@ -34,10 +37,10 @@ export function checkSize({ root = repositoryRoot(), mode = 'worktree', input = 
   } else {
     throw new Error('Expected mode: worktree, index or push');
   }
-  for (const { path, lines, context, byteCount } of violations) {
+  for (const { path, lines, context, byteCount, byteLimit } of violations) {
     const findingPrefix = '[file-size] ' + context + ' ' + JSON.stringify(path) + ': ';
     if (lines > MAX_LINES) report(findingPrefix + lines + ' lines (limit ' + MAX_LINES + ')');
-    if (byteCount !== undefined) report(findingPrefix + byteCount + ' staged bytes (limit ' + MAX_STAGED_BYTES + ')');
+    if (byteCount !== undefined) report(findingPrefix + byteCount + ' staged bytes (limit ' + (byteLimit ?? MAX_STAGED_BYTES) + ')');
   }
   report('[file-size] ' + mode + ': ' + checked + ' text files checked; ' + violations.length + ' over limit.');
   if (violations.length) report('[file-size] Split maintained files by responsibility; do not compress lines.');
