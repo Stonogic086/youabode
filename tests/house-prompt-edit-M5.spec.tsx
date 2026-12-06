@@ -62,9 +62,12 @@ it('saves all three HTTP edits only in baked data, streams them, and serves them
     responses.push((await res.json()).bakedHouse)
   }
   await server.stop()
-  const frames = (await stream.text()).split('\n\n').filter(frame => frame.startsWith('event:'))
-  expect(frames.map(frame => frame.split('\n')[0])).toEqual(Array(3).fill('event: baked.updated'))
-  expect(frames.map(frame => JSON.parse(frame.split('\ndata: ')[1]!))).toEqual(responses.map(bakedHouse => ({ bakedHouse })))
+  const frames = (await stream.text()).split('\n\n')
+  const updates = frames.filter(frame => frame.startsWith('event: baked.updated\n'))
+  const logs = frames.filter(frame => frame.startsWith('event: log\n')).map(frame => JSON.parse(frame.split('\ndata: ')[1]!))
+  expect(logs).toHaveLength(3)
+  for (const log of logs) expect(log).toMatchObject({ module: 'console', level: 'info', msg: '控制台配置已保存' })
+  expect(updates.map(frame => JSON.parse(frame.split('\ndata: ')[1]!))).toEqual(responses.map(bakedHouse => ({ bakedHouse })))
   const expected: BakedHouse = { ...original, l1StaticPrompt: l1Text,
     roomViews: { ...original.roomViews, [room.roomId]: { ...original.roomViews[room.roomId], [room.entryKey]: roomText } },
     furnitureViews: { ...original.furnitureViews, [furniture.anchorId]: furnitureText },

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { houseLogContext } from './logger.js'
 import type { HouseCore } from './core.js'
 import { createHouseV1Assets } from './v1-assets.js'
 import { dispatchV1L2 } from './v1-l2-routes.js'
@@ -107,8 +108,13 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
       return sendV1Json(res, await core.runV1Command({ op: 'complete', ...parse(HOUSE_V1_INPUTS.complete) }))
     } catch (error) {
       req.resume()
-      if (res.headersSent || res.destroyed) { res.destroy(); return }
       const known = error instanceof HouseV1Error
+      const context = houseLogContext.getStore()
+      if (context) {
+        if (known) context.code = error.code
+        else context.fault = error
+      }
+      if (res.headersSent || res.destroyed) { res.destroy(); return }
       // Drain rejected uploads without buffering. Closing mid-upload can reset the socket before the client receives its 413.
       return sendV1Json(res, { code: known ? error.code : 'internal_error' }, known ? error.status : 500)
     }

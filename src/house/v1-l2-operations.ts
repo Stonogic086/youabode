@@ -34,7 +34,7 @@ function hold(data: HouseData, now: number, cmd: Routed<'ingress'>, known: House
   return { decision: 'held' }
 }
 
-function wake(data: HouseData, now: number, emit: Emit, cmd: Routed<'wake'>) {
+function wake(data: HouseData, now: number, emit: Emit, cmd: Routed<'wake'>): L2WakeResult & { batch?: HouseV1L2Batch | null } {
   const { input, session, owner } = cmd
   const row = ensureL2Scope(data, session, owner, input.scope, now)
   const key = v1Hash(input.eventId), digest = v1Hash(input)
@@ -126,16 +126,41 @@ function reanchor(data: HouseData, now: number, cmd: Routed<'reanchor'>, known: 
   return { epoch: row.epoch, anchorText: data.config.enabled ? contextSnapshot(data, session, now)?.text ?? '' : '' }
 }
 
+type OperationLog = (event: 'held' | 'woke' | 'settled' | 'reanchored', meta: Record<string, unknown>) => void
+
 /** Keep each decision and its mailbox write in the same transaction as schedule state. */
-export function executeV1L2(data: HouseData, now: number, emit: Emit, cmd: HouseV1L2Command) {
+export function executeV1L2(data: HouseData, now: number, emit: Emit, cmd: HouseV1L2Command, log?: OperationLog) {
   const row = l2Scope(data, cmd.session, now)
-  if (cmd.op === 'reanchor') return reanchor(data, now, cmd, row)
-  if (cmd.input.epoch !== (row?.epoch ?? 0)) throw staleEpoch()
+  const epoch = row?.epoch ?? 0
+  const pending = row?.messages.length ?? 0
+  if (cmd.op === 'reanchor') {
+    const result = reanchor(data, now, cmd, row)
+    if (result.epoch !== epoch) log?.('reanchored', { epoch: result.epoch, clearedPending: pending })
+    return result
+  }
+  if (cmd.input.epoch !== epoch) throw staleEpoch()
   switch (cmd.op) {
-    case 'ingress': return hold(data, now, cmd, row)
-    case 'wake': return wake(data, now, emit, cmd)
+    case 'ingress': {
+      const result = hold(data, now, cmd, row)
+      const pendingCount = data.l2Mailbox?.scopes[cmd.session]?.messages.length ?? 0
+      if (pendingCount > pending) log?.('held', { epoch, pendingCount })
+      return result
+    }
+    case 'wake': {
+      const repeated = row?.wakes.some(item => item.key === v1Hash(cmd.input.eventId))
+      const result = wake(data, now, emit, cmd)
+      if (result.triggered && !repeated) {
+        log?.('woke', { epoch, claimedCount: result.batch?.messages.length ?? 0 })
+      }
+      return result
+    }
     case 'claim': return claim(data, now, cmd.input, row)
-    case 'settle': return settle(data, now, cmd.input, row)
+    case 'settle': {
+      const hadLease = Boolean(row?.lease)
+      const result = settle(data, now, cmd.input, row)
+      if (hadLease && !row?.lease) log?.('settled', { epoch, outcome: cmd.input.outcome, remaining: row?.messages.length ?? 0 })
+      return result
+    }
   }
 }
 

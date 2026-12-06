@@ -105,6 +105,7 @@ describe('house HTTP and SSE M2', () => {
       'blueprint.saved': { revision: 1, blueprintId: blueprint.blueprintId },
       'baked.updated': { bakedHouse: bootstrap.bakedHouse! },
       'schedule.updated': { schedule }, 'config.updated': { houseModuleEnabled: false },
+      log: { ts: 0, source: 'core', module: 'sidecar', level: 'info', msg: '服务已就绪' },
     }
     emit({ type: 'dnd.ended', data: {} })
     emit({ type: 'schedule.switched', data: { slotId: 'host-only' } })
@@ -113,6 +114,7 @@ describe('house HTTP and SSE M2', () => {
     emit({ type: 'baked.updated', data: events['baked.updated'] })
     emit({ type: 'schedule.updated', data: events['schedule.updated'] })
     emit({ type: 'config.updated', data: events['config.updated'] })
+    emit({ type: 'log', data: { ...events.log, source: 'core', level: 'info' } })
     await server.stop()
     for (let item = await stream.read(); !item.done; item = await stream.read()) bytes += decoder.decode(item.value)
     expect(bytes).toBe(`: connected\n\n${HOUSE_EVENT_TYPES.map(type => `event: ${type}\ndata: ${JSON.stringify(events[type])}\n\n`).join('')}`)

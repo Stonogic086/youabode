@@ -75,6 +75,9 @@ describe('House B1c shared API', () => {
     await api.saveBakedPrompts(prompt)
     const profile = { agentName: '小鱼', avatarUrl: null }
     await api.saveAgentProfile(profile)
+    await api.logs()
+    await api.setLogDebug(true)
+    await api.exportLogs()
     expect((await api.exportL3()).type).toBe('image/png')
     expect(fetch.mock.calls.map(([path, init]) => [init?.method, path, init?.credentials])).toEqual([
       ['POST', '/api/house/auth/verify', 'include'], ['GET', '/api/house/bootstrap', 'include'],
@@ -83,7 +86,8 @@ describe('House B1c shared API', () => {
       ['POST', '/api/house/draft/preview-publish', 'include'], ['POST', '/api/house/publish', 'include'],
       ['GET', '/api/house/templates', 'include'], ['PUT', '/api/house/schedule', 'include'],
       ['PUT', '/api/house/baked-prompts', 'include'], ['PUT', '/api/house/agent-profile', 'include'],
-      ['GET', '/api/house/export/l3', 'include'],
+      ['GET', '/api/house/logs', 'include'], ['PUT', '/api/house/logs/debug', 'include'],
+      ['GET', '/api/house/logs/export-data', 'include'], ['GET', '/api/house/export/l3', 'include'],
     ])
     expect(eventSource).toHaveBeenCalledWith('/api/house/events', { withCredentials: true })
     expect(fetch.mock.calls[4]?.[1]?.body).toBe(JSON.stringify(draft))
@@ -91,7 +95,8 @@ describe('House B1c shared API', () => {
     expect(fetch.mock.calls[9]?.[1]?.body).toBe(JSON.stringify(schedule))
     expect(fetch.mock.calls[10]?.[1]?.body).toBe(JSON.stringify(prompt))
     expect(fetch.mock.calls[11]?.[1]?.body).toBe(JSON.stringify(profile))
-    expect(Object.keys(HOUSE_API_ROUTES)).toHaveLength(14)
+    expect(fetch.mock.calls[13]?.[1]?.body).toBe(JSON.stringify({ enabled: true }))
+    expect(Object.keys(HOUSE_API_ROUTES)).toHaveLength(17)
     subscription.close()
   })
 
@@ -138,6 +143,7 @@ describe('House B1c SSE fallback', () => {
       { bakedHouse: { sourceRevision: 1, l1StaticPrompt: '新的总览' } },
       { schedule: { schemaVersion: HOUSE_SCHEMA_VERSION, slots: [] } },
       { houseModuleEnabled: false },
+      { ts: 0, source: 'core', module: 'sidecar', level: 'info', msg: '服务已就绪' },
     ]
     for (const [i, type] of HOUSE_EVENT_TYPES.entries()) {
       first.emit(type, JSON.stringify(payloads[i]))

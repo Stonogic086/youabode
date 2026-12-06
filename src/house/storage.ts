@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HouseValidationError } from './core-contract.js'
 import { validSlotNote } from './house-text.js'
+import { errorDetails } from './log-redaction.js'
+import type { HouseLogger } from './logger.js'
 import { isValidTimeZone } from './house-time.js'
 import { resolveHouseSettings, type HouseSettingsPatch } from './settings.js'
 import { HOUSE_SCHEMA_VERSION as v } from './types.js'
@@ -86,7 +88,7 @@ export class HouseStorage {
   private pendingFailure: unknown
   private quarantined = false
 
-  constructor(directory = defaultHouseDataDir(), private readonly config?: HouseSettingsPatch) {
+  constructor(directory = defaultHouseDataDir(), private readonly config?: HouseSettingsPatch, private readonly logger?: HouseLogger) {
     this.dataDir = resolve(directory)
     this.data = newHouseData(config)
   }
@@ -114,6 +116,15 @@ export class HouseStorage {
   }
 
   async load(): Promise<void> {
+    try { await this.loadDocuments() }
+    catch (error) {
+      this.logger?.emit('io', { file: 'dataDir', ...errorDetails(error) })
+      throw error
+    }
+    this.logger?.emit('loaded', { publishedRev: this.data.blueprint?.revision ?? 0, hasDraft: !!this.data.draft })
+  }
+
+  private async loadDocuments(): Promise<void> {
     await mkdir(this.dataDir, { recursive: true, mode: 0o700 })
     const journal = await this.read<Journal>(journalName)
     if (journal) {
@@ -122,6 +133,7 @@ export class HouseStorage {
         throw new Error('house_storage_invalid_transaction')
       }
       await this.materialize(journal)
+      this.logger?.emit('fallback', { file: journalName, reason: 'journal_replayed' })
     }
     this.quarantined = false
     const data = newHouseData()
@@ -166,8 +178,14 @@ export class HouseStorage {
     }
     if (Object.keys(changes).length) {
       const journal: Journal = { schemaVersion: v, changes }
-      await atomicWrite(join(this.dataDir, journalName), encode(journal))
-      try { await this.syncDirectory(); await this.materialize(journal) } catch (error) { this.quarantined = true; throw error }
+      try {
+        await atomicWrite(join(this.dataDir, journalName), encode(journal))
+        try { await this.syncDirectory(); await this.materialize(journal) }
+        catch (error) { this.quarantined = true; throw error }
+      } catch (error) {
+        this.logger?.emit('io', { file: journalName, ...errorDetails(error) })
+        throw error
+      }
     }
     this.data = next
     after?.(before, next)
@@ -198,10 +216,17 @@ export class HouseStorage {
     const path = join(this.dataDir, file)
     const raw = await readFile(path, 'utf8').catch(error => { if (!missing(error)) throw error; return null })
     if (raw === null) return null
-    const value = JSON.parse(raw) as { schemaVersion?: unknown } | null
+    const safeFile = ledgerPattern.test(file) ? 'session_ledger.json' : file
+    let value: { schemaVersion?: unknown } | null
+    try { value = JSON.parse(raw) }
+    catch (error) {
+      this.logger?.emit('fallback', { file: safeFile, reason: 'invalid_json' })
+      throw error
+    }
     if (value?.schemaVersion === v) return value as T
     // Only the known same-shape numeric version is migrated. Preserve unknown originals before stopping.
     await atomicWrite(`${path}.bak`, raw)
+    this.logger?.emit('fallback', { file: safeFile, reason: value?.schemaVersion === 1 ? 'schema_migrated' : 'schema_unsupported' })
     if (value?.schemaVersion !== 1) throw new Error(`house_storage_schema_unsupported:${file}`)
     const migrated = { ...value, schemaVersion: v } as T
     await atomicWrite(path, encode(migrated))

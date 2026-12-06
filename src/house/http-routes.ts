@@ -5,16 +5,19 @@ import { HOUSE_API_ROUTES, type HouseApiRequests } from '../house-web/core/http-
 import { HouseConflictError, HouseValidationError, type HouseCoreEvent } from './core-contract.js'
 import type { HouseHttpAuth } from './http-auth.js'
 import { renderHouseL3Png } from './http-l3-png.js'
+import { houseLogContext } from './logger.js'
 import type { HouseCore } from './core.js'
 
 export type HouseHttpCore = Pick<HouseCore, 'dataDir' | 'getConfig' | 'bootstrap' | 'state' | 'getDraft' | 'saveDraft' | 'deleteDraft'
   | 'previewPublish' | 'publish' | 'getTemplates' | 'saveSchedule' | 'saveBakedPrompts' | 'saveAgentProfile' | 'subscribe'>
+  & Partial<Pick<HouseCore, 'logger' | 'diagnosticSummary'>>
 
 export interface HouseHttpRoutes {
   core: HouseHttpCore
   auth: HouseHttpAuth
   staticDir: string
   events(req: IncomingMessage, res: ServerResponse): void
+  features?: readonly string[]
   onError?(error: unknown): void
 }
 
@@ -38,7 +41,7 @@ function json(res: ServerResponse, value: unknown, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(value))
 }
 
-function sameOriginWrite(req: IncomingMessage): boolean {
+function sameOrigin(req: IncomingMessage): boolean {
   const site = req.headers['sec-fetch-site']
   if (site === 'same-origin') return true // A same-origin reverse proxy may rewrite Host.
   if (site && site !== 'none') return false
@@ -79,6 +82,7 @@ async function readBody<K extends keyof HouseApiRequests>(req: IncomingMessage, 
     saveDraft: isRecord(value.blueprint) && nullableString(value.expectedDraftUpdatedAt),
     previewPublish: isRecord(value.blueprint) && numericVersion(value.expectedPublishedRevision),
     publish: isRecord(value.blueprint) && numericVersion(value.expectedPublishedRevision),
+    setLogDebug: typeof value.enabled === 'boolean' && Object.keys(value).length === 1,
     saveSchedule: Array.isArray(value.slots) && value.slots.every(isRecord)
       && (value.timeZone === undefined || typeof value.timeZone === 'string')
       && nullableString(value.expectedUpdatedAt),
@@ -121,7 +125,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, rawPath: s
   }
 }
 
-export function houseHttpHandler({ core, auth, staticDir, events, onError }: HouseHttpRoutes) {
+export function houseHttpHandler({ core, auth, staticDir, events, features, onError }: HouseHttpRoutes) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -138,7 +142,9 @@ export function houseHttpHandler({ core, auth, staticDir, events, onError }: Hou
         res.setHeader('Allow', allowed.join(', '))
         throw new RequestError(405, 'method_not_allowed', '请求方法不受支持')
       }
-      if (req.method !== 'GET' && !sameOriginWrite(req)) throw new RequestError(403, 'cross_origin', '请从房屋控制台同源页面提交')
+      const diagnostics = key === 'logs' || key === 'setLogDebug' || key === 'exportLogs'
+      if (diagnostics && req.headers.authorization !== undefined) throw new RequestError(403, 'forbidden', '请解锁房屋控制台')
+      if ((req.method !== 'GET' || diagnostics || key === 'events') && !sameOrigin(req)) throw new RequestError(403, 'cross_origin', '请从房屋控制台同源页面提交')
       const authenticatedBody = async <K extends Exclude<keyof HouseApiRequests, 'verifyPasscode'>>(route: K) => {
         const body = await readBody(req, route)
         authenticate() // A slow upload can span a passcode rotation.
@@ -168,6 +174,20 @@ export function houseHttpHandler({ core, auth, staticDir, events, onError }: Hou
         case 'saveBakedPrompts': return json(res, await core.saveBakedPrompts(await authenticatedBody(key)))
         case 'saveAgentProfile': return json(res, await core.saveAgentProfile(await authenticatedBody(key)))
         case 'saveSchedule': return json(res, await core.saveSchedule(await authenticatedBody(key)))
+        case 'logs': {
+          if (!core.logger || !core.diagnosticSummary) throw notFound()
+          const summary = core.diagnosticSummary(features)
+          return json(res, { entries: core.logger.recent(), debug: summary.debug, summary })
+        }
+        case 'setLogDebug': {
+          if (!core.logger) throw notFound()
+          return json(res, core.logger.setDebug((await authenticatedBody(key)).enabled))
+        }
+        case 'exportLogs': {
+          if (!core.logger || !core.diagnosticSummary) throw notFound()
+          const summary = core.diagnosticSummary(features)
+          return json(res, { entries: await core.logger.history(), summary })
+        }
         case 'exportL3': {
           const { publishedBlueprint, bakedHouse } = await core.bootstrap()
           const png = publishedBlueprint && bakedHouse && renderHouseL3Png(publishedBlueprint, bakedHouse)
@@ -178,6 +198,12 @@ export function houseHttpHandler({ core, auth, staticDir, events, onError }: Hou
       }
     } catch (error) {
       req.resume()
+      const context = houseLogContext.getStore()
+      if (context) {
+        if (error instanceof RequestError) context.code = error.code
+        else if (error instanceof HouseConflictError || error instanceof HouseValidationError) context.code = error.body.code
+        else context.fault = error
+      }
       if (res.destroyed || res.headersSent) { res.destroy(); return }
       if (error instanceof RequestError) {
         if (error.status === 413) res.setHeader('Connection', 'close')

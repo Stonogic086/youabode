@@ -40,7 +40,7 @@ async function main() {
       host: values.host ?? env.HOUSE_HOST, port: port === undefined ? undefined : Number(port),
       token: values.token ?? env.HOUSE_API_TOKEN, webuiPassword: values['webui-password'] ?? env.HOUSE_WEBUI_PASSWORD,
       features: features === undefined ? undefined : features.trim() === '' ? [] : features.split(',').map(part => part.trim()),
-      log: entry => console.log(JSON.stringify(entry)) })
+      onLog: entry => (entry.level === 'warn' || entry.level === 'error' ? console.error : console.log)(JSON.stringify(entry)) })
     try {
       if (!signals.signal.aborted) {
         console.log(`Youabode Sidecar listening at ${server.url}`)

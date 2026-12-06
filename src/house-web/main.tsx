@@ -14,6 +14,7 @@ import { buildL3ExportLayout, exportL3Png } from './core/l3-export-layout.ts'
 import { Button, EmptyStateCard, SegmentedTabs, ToastBanner } from './design/primitives.tsx'
 import type { ToastItem } from './design/primitives.tsx'
 import controlsCss from './design/controls.css?raw'
+import settingsCss from './design/settings.css?raw'
 import shellCss from './design/shell.css?raw'
 import { L3_PRINT_TOKENS } from './design/theme-tokens.ts'
 import tokensCss from './design/tokens.css?raw'
@@ -21,6 +22,9 @@ import { DesignGallery } from './gallery/DesignGallery.tsx'
 import { L1PromptModal } from './views/LiveDebugPopover.tsx'
 import { LiveView } from './views/LiveView.tsx'
 import { ScheduleView, type ScheduleDraft } from './views/ScheduleView.tsx'
+import type { AdapterLogTransport } from './core/log-protocol.ts'
+import { useSettingsLogs } from './core/use-settings-logs.ts'
+import { SettingsView } from './views/SettingsView.tsx'
 
 const STYLE_ID = 'hw-design-styles'
 
@@ -29,7 +33,7 @@ function ensureHouseStyles(): void {
   if (document.getElementById(STYLE_ID)) return
   const style = document.createElement('style')
   style.id = STYLE_ID
-  style.textContent = `${tokensCss}\n${shellCss}\n${controlsCss}`
+  style.textContent = `${tokensCss}\n${shellCss}\n${controlsCss}\n${settingsCss}`
   document.head.appendChild(style)
 }
 
@@ -66,11 +70,13 @@ function CenterCard(props: ComponentProps<typeof EmptyStateCard>) {
   )
 }
 
-type HouseConsoleTransport = Pick<HouseApiClientOptions, 'fetch' | 'eventSource'>
+export type HouseConsoleTransport = Pick<HouseApiClientOptions, 'fetch' | 'eventSource'> & {
+  adapterLogs?: AdapterLogTransport
+}
 
 function App({ transport }: { transport: HouseConsoleTransport }) {
   const isMobile = useReadOnlyViewport()
-  const [tab, setTab] = useState<'house' | 'schedule'>('house')
+  const [tab, setTab] = useState<'house' | 'schedule' | 'settings'>('house')
   const [authMode, setAuthMode] = useState<'loading' | 'page' | 'unlocked'>('loading')
   const [reauthOpen, setReauthOpen] = useState(false)
   const [l1Open, setL1Open] = useState(false)
@@ -102,6 +108,13 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
     },
   }), [transport])
 
+  const coreOffline = !!transport.adapterLogs && !!bootError && authMode !== 'page'
+  const offlineSettings = coreOffline && !bootstrap
+  const { props: logProps, onCoreEntry } = useSettingsLogs(api, transport.adapterLogs, tab === 'settings' || offlineSettings,
+    coreOffline, connState, saveBlob)
+  const coreEntryRef = useRef(onCoreEntry)
+  coreEntryRef.current = onCoreEntry
+
   const loadBootstrap = useCallback(async () => {
     try {
       const data = await api.bootstrap()
@@ -119,13 +132,21 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
   }, [api])
 
   useEffect(() => { void loadBootstrap() }, [loadBootstrap])
+  useEffect(() => {
+    if (!coreOffline) return
+    if (offlineSettings) setTab('settings')
+    const timer = setInterval(() => void loadBootstrap(), 5_000)
+    return () => clearInterval(timer)
+  }, [coreOffline, offlineSettings, loadBootstrap])
 
   useEffect(() => {
     if (authMode !== 'unlocked') return
     const sub = api.subscribe({
       onConnectionChange: setConnState,
       onEvent(event: HouseEvent) {
-        if (event.type === 'state.mutated') {
+        if (event.type === 'log') {
+          coreEntryRef.current(event.data)
+        } else if (event.type === 'state.mutated') {
           setBootstrap(prev => prev ? {
             ...prev, worldState: event.data.worldState, recentActivityLog: event.data.recentActivityLog,
           } : prev)
@@ -225,6 +246,17 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
     )
   }
 
+  if (offlineSettings) {
+    return (
+      <div className="hw-root">
+        <main className="hw-stage">
+          <ToastBanner toasts={toasts} onDismiss={id => setToasts(prev => prev.filter(t => t.id !== id))} />
+          <SettingsView {...logProps} isMobile={isMobile} onNotify={notify} />
+        </main>
+      </div>
+    )
+  }
+
   if (authMode === 'loading' || !bootstrap) {
     return (
       <div className="hw-root">
@@ -287,6 +319,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
                   tabs={[
                     { key: 'house', label: '房屋' },
                     { key: 'schedule', label: '作息安排', badgeCount: needsReviewCount || undefined },
+                    { key: 'settings', label: '设置' },
                   ]}
                 />
               </div>
@@ -322,6 +355,8 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
                   onNotify={notify}
                 />
               )
+            ) : tab === 'settings' ? (
+              <SettingsView {...logProps} isMobile={isMobile} hasTopBanner={!bootstrap.hostMeta.houseModuleEnabled} onNotify={notify} />
             ) : !bootstrap.hasPublishedBlueprint ? (
               <CenterCard
                 title="作息安排暂未解锁"

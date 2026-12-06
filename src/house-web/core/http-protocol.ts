@@ -1,3 +1,4 @@
+import type { HouseDebugState, HouseLogEntry, HouseLogSnapshot, HouseRecentLogs } from './log-protocol.js'
 import type {
   AffectedScheduleSlot, BakedHouse, Blueprint, Catalog, RecentActivityLog, Schedule, ValidationIssue, WorldState,
 } from '../../house/types.ts'
@@ -20,6 +21,9 @@ export const HOUSE_API_ROUTES = {
   saveBakedPrompts: { method: 'PUT', path: `${root}/baked-prompts`, format: 'json' },
   saveAgentProfile: { method: 'PUT', path: `${root}/agent-profile`, format: 'json' },
   saveSchedule: { method: 'PUT', path: `${root}/schedule`, format: 'json' },
+  logs: { method: 'GET', path: `${root}/logs`, format: 'json' },
+  setLogDebug: { method: 'PUT', path: `${root}/logs/debug`, format: 'json' },
+  exportLogs: { method: 'GET', path: `${root}/logs/export-data`, format: 'json' },
   exportL3: { method: 'GET', path: `${root}/export/l3`, format: 'png' },
 } as const
 
@@ -124,7 +128,7 @@ export type HouseConflict = HouseErrorBody & (
 )
 
 export const HOUSE_EVENT_TYPES = [
-  'state.mutated', 'blueprint.saved', 'baked.updated', 'schedule.updated', 'config.updated',
+  'state.mutated', 'blueprint.saved', 'baked.updated', 'schedule.updated', 'config.updated', 'log',
 ] as const
 
 export interface HouseEventPayloads {
@@ -132,6 +136,7 @@ export interface HouseEventPayloads {
   'blueprint.saved': { revision: number; blueprintId: string }
   'baked.updated': SaveBakedPromptsResult
   'schedule.updated': { schedule: Schedule }
+  log: HouseLogEntry
   'config.updated': Pick<HouseStateSnapshot, 'houseModuleEnabled'> & Partial<SaveAgentProfileResponse>
 }
 
@@ -147,6 +152,7 @@ export interface HouseApiRequests {
   publish: PublishRequest
   saveBakedPrompts: SaveBakedPromptsRequest
   saveAgentProfile: SaveAgentProfileRequest
+  setLogDebug: { enabled: boolean }
   saveSchedule: SaveScheduleRequest
 }
 
@@ -163,5 +169,8 @@ export interface HouseApiResults {
   saveBakedPrompts: SaveBakedPromptsResult
   saveAgentProfile: SaveAgentProfileResponse
   saveSchedule: SaveScheduleResult
+  logs: HouseRecentLogs
+  setLogDebug: HouseDebugState
+  exportLogs: HouseLogSnapshot
   exportL3: Blob
 }

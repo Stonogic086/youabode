@@ -48,7 +48,7 @@ export async function fixture(passcode = '') {
   const listeners = new Set<(event: HouseCoreEvent) => void>()
   const config = resolveHouseSettings({ webUi: { passcode } })
   const mock: Pick<HouseHttpCore, 'dataDir' | 'getConfig' | 'subscribe'> & {
-    [Key in Exclude<keyof HouseHttpCore, 'dataDir' | 'getConfig' | 'subscribe'>]: Mock<HouseHttpCore[Key]>
+    [Key in Exclude<keyof HouseHttpCore, 'dataDir' | 'getConfig' | 'subscribe' | 'logger' | 'diagnosticSummary'>]: Mock<HouseHttpCore[Key]>
   } = {
     dataDir, getConfig: () => config, bootstrap: vi.fn(async () => bootstrap), state: vi.fn(async () => state),
     getDraft: vi.fn(async () => draft), saveDraft: vi.fn(async (body: HouseApiRequests['saveDraft']) => {

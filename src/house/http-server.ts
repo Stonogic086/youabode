@@ -2,9 +2,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP, type AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { HOUSE_EVENT_TYPES } from '../house-web/core/http-protocol.js'
+import { HOUSE_API_ROUTES, HOUSE_EVENT_TYPES } from '../house-web/core/http-protocol.js'
 import { HouseHttpAuth } from './http-auth.js'
 import { houseHttpHandler, type HouseCoreEvent, type HouseHttpCore } from './http-routes.js'
+import { observeHouseHttp } from './sidecar-http.js'
 import type { HouseConfig } from './types.js'
 
 export type HouseHttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
@@ -13,6 +14,7 @@ export interface HouseHttpOptions {
   wrapHandler?(consoleHandler: HouseHttpHandler): HouseHttpHandler
   dataDir?: string
   staticDir?: string
+  features?: readonly string[]
   warn?(message: string): void
   onError?(error: unknown): void
 }
@@ -22,6 +24,7 @@ type Listener = { server: Server; config: WebUi }
 type SseClient = { server: Server; cookie: string | undefined }
 const heartbeatMs = 15_000
 const maxPendingSseBytes = 1024 * 1024
+const logsPrefix = HOUSE_API_ROUTES.logs.path
 const browserEvents = new Set<string>(HOUSE_EVENT_TYPES)
 export const isHouseLoopbackHost = (host: string) => ['localhost', 'localhost.', '::1', '[::1]'].includes(host.toLowerCase())
   || (isIP(host) === 4 && host.startsWith('127.'))
@@ -46,6 +49,7 @@ export class HouseHttpServer {
   private readonly auth: HouseHttpAuth
   private readonly handler: HouseHttpHandler
   private unsubscribe: (() => void) | undefined
+  private unsubscribeLogs: (() => void) | undefined
   private heartbeat: ReturnType<typeof setInterval> | undefined
   private queue: Promise<void> = Promise.resolve()
 
@@ -53,8 +57,8 @@ export class HouseHttpServer {
     this.auth = new HouseHttpAuth(options.dataDir ?? core.dataDir)
     const staticDir = options.staticDir ?? fileURLToPath(new URL('./house-web/', import.meta.url))
     const consoleHandler = houseHttpHandler({ core, auth: this.auth, staticDir: resolve(staticDir),
-      events: (req, res) => this.addClient(req, res), onError: options.onError })
-    this.handler = options.wrapHandler?.(consoleHandler) ?? consoleHandler
+      events: (req, res) => this.addClient(req, res), features: options.features, onError: options.onError })
+    this.handler = options.wrapHandler?.(consoleHandler) ?? observeHouseHttp(consoleHandler, core.logger)
   }
 
   start(config?: WebUi): Promise<void> { return this.serial(() => this.apply(config ?? this.core.getConfig().webUi)) }
@@ -70,6 +74,8 @@ export class HouseHttpServer {
       this.listener = undefined
       this.unsubscribe?.()
       this.unsubscribe = undefined
+      this.unsubscribeLogs?.()
+      this.unsubscribeLogs = undefined
       if (this.heartbeat) clearInterval(this.heartbeat)
       this.heartbeat = undefined
       if (listener) await this.close(listener.server)
@@ -86,7 +92,10 @@ export class HouseHttpServer {
     const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (req, res) => {
       const current = this.listener
       if (current?.server !== server) { res.writeHead(503, { Connection: 'close' }).end(); return }
-      if (!this.auth.required && isHouseLoopbackHost(current.config.host) && !loopbackAuthority(req.headers.host)) {
+      const path = req.url?.split('?', 1)[0]
+      const sensitive = path === logsPrefix || path?.startsWith(`${logsPrefix}/`) || path === HOUSE_API_ROUTES.events.path
+      const loopback = isHouseLoopbackHost(current.config.host)
+      if (!this.auth.required && ((loopback && !loopbackAuthority(req.headers.host)) || (!loopback && sensitive))) {
         res.writeHead(403, { Connection: 'close' }).end()
         return
       }
@@ -116,6 +125,7 @@ export class HouseHttpServer {
           candidate = await this.bind(config)
         }
       }
+      this.core.logger?.protect(config.passcode)
       if (await this.auth.configure(config.passcode)) this.closeClients()
     } catch (error) {
       if (candidate) await this.close(candidate.server)
@@ -133,6 +143,7 @@ export class HouseHttpServer {
     if (candidate) this.listener = candidate
     else if (previous) previous.config = config
     if (!this.unsubscribe) this.unsubscribe = this.core.subscribe(event => this.broadcast(event))
+    this.unsubscribeLogs ??= this.core.logger?.subscribe(entry => this.broadcast({ type: 'log', data: entry }))
     if (!this.heartbeat) {
       this.heartbeat = setInterval(() => this.send(': heartbeat\n\n'), heartbeatMs)
       this.heartbeat.unref()

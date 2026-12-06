@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { ZodError } from 'zod'
 import type {
   SaveAgentProfileRequest, SaveAgentProfileResponse,
@@ -8,7 +9,9 @@ import type {
   HouseCommitToken, HouseCoreEvent, HouseCoreOptions, HouseForceWakeResult, HouseReanchorPlan, HouseReanchorToken,
   HouseStatus, PositionMoveArgs, PositionMoveResult,
 } from './core-contract.js'
-import { HouseStorage, type HouseData } from './storage.js'
+import { diagnosticSummary } from './diagnostic-summary.js'
+import { HouseLogger } from './logger.js'
+import { defaultHouseDataDir, HouseStorage, type HouseData } from './storage.js'
 import { HouseValidationError } from './core-contract.js'
 import { houseHostMeta, resolveHouseSettings, type HouseSettingsPatch } from './settings.js'
 import {
@@ -33,6 +36,7 @@ const changed = (before: unknown, after: unknown) => JSON.stringify(before) !== 
 
 /** Portable runtime. Every mutation, including browser CAS, shares the storage queue. */
 export class HouseCore {
+  readonly logger: HouseLogger
   private readonly storage: HouseStorage
   private readonly now: () => number
   private readonly listeners = new Set<(event: HouseCoreEvent) => void>()
@@ -42,7 +46,9 @@ export class HouseCore {
 
   constructor(private readonly options: HouseCoreOptions = {}) {
     this.now = options.now ?? Date.now
-    this.storage = new HouseStorage(options.dataDir, options.config)
+    const directory = resolve(options.dataDir ?? defaultHouseDataDir())
+    this.logger = options.logger ?? new HouseLogger(directory, this.now)
+    this.storage = new HouseStorage(directory, options.config, this.logger)
   }
 
   start(): Promise<void> {
@@ -68,7 +74,7 @@ export class HouseCore {
       this.timer = undefined
       this.usedTurns.clear()
     })
-    await this.flushPersistence()
+    try { await this.flushPersistence() } finally { await this.logger.stop() }
   }
 
   flushPersistence(): Promise<void> { return this.storage.flush() }
@@ -79,6 +85,10 @@ export class HouseCore {
   }
 
   get dataDir(): string { return this.storage.dataDir }
+
+  diagnosticSummary(features: readonly string[] = []) {
+    return diagnosticSummary(this.storage.view(), this.now(), this.started, features, this.logger.debugState())
+  }
 
   getConfig(): HouseConfig { return structuredClone(this.storage.view().config) }
 
@@ -93,7 +103,11 @@ export class HouseCore {
     const patch: HouseSettingsPatch = {}
     if (Object.hasOwn(request, 'agentName')) patch.agentName = request.agentName ?? ''
     if (Object.hasOwn(request, 'avatarUrl')) patch.avatarUrl = request.avatarUrl ?? ''
-    try { return { hostMeta: houseHostMeta(await this.updateConfig(patch)) } }
+    try {
+      const hostMeta = houseHostMeta(await this.updateConfig(patch))
+      this.logger.emit('saved', { target: 'agent-profile' })
+      return { hostMeta }
+    }
     catch (error) {
       if (error instanceof ZodError) throw new HouseValidationError({ code: 'invalid_agent_profile', message: error.issues[0]!.message })
       throw error
@@ -108,14 +122,20 @@ export class HouseCore {
   previewPublish(request: PublishRequest): Promise<PublishPreview> {
     return this.read((data, now) => preparePublication(data, request, now).preview)
   }
-  publish(request: PublishRequest): Promise<PublishResult> {
-    return this.run((data, now, emit) => publishBlueprint(data, request, now, emit), false)
+  async publish(request: PublishRequest): Promise<PublishResult> {
+    const result = await this.run((data, now, emit) => publishBlueprint(data, request, now, emit), false)
+    this.logger.emit('saved', { target: 'blueprint', rev: result.blueprint.revision })
+    return result
   }
-  saveBakedPrompts(request: SaveBakedPromptsRequest): Promise<SaveBakedPromptsResult> {
-    return this.run(data => putBakedPrompts(data, request), false)
+  async saveBakedPrompts(request: SaveBakedPromptsRequest): Promise<SaveBakedPromptsResult> {
+    const result = await this.run(data => putBakedPrompts(data, request), false)
+    this.logger.emit('saved', { target: 'baked-prompts' })
+    return result
   }
-  saveSchedule(request: SaveScheduleRequest): Promise<SaveScheduleResult> {
-    return this.run((data, now, emit) => putSchedule(data, request, now, emit))
+  async saveSchedule(request: SaveScheduleRequest): Promise<SaveScheduleResult> {
+    const result = await this.run((data, now, emit) => putSchedule(data, request, now, emit))
+    this.logger.emit('saved', { target: 'schedule' })
+    return result
   }
   getTemplates(): { templates: HouseTemplate[] } { return makeTemplates(this.now(), this.storage.view().schedule?.timeZone) }
 
@@ -127,10 +147,11 @@ export class HouseCore {
       return this.run((data, now) => {
         if (data.config.enabled && data.world && data.baked && data.blueprint) applyReplyTime(data, now)
         return freeze(data, now)
-      })
+      }, true, true)
     }
     return this.read((data, now) => {
       if (!this.started) throw new Error('house_core_not_started')
+      this.logger.emit('evaluated', { dnd: worldStatus(data).dnd, touchActivity: false })
       return freeze(data, now)
     })
   }
@@ -202,8 +223,10 @@ export class HouseCore {
 
   queryStatus(): Promise<HouseStatus> { return this.run(data => worldStatus(data)) }
 
-  triggerForceWake(sessionId: string, callerDisplayName: string): Promise<HouseForceWakeResult> {
-    return this.run((data, now, emit) => forceWake(data, now, sessionId, callerDisplayName, emit))
+  async triggerForceWake(sessionId: string, callerDisplayName: string): Promise<HouseForceWakeResult> {
+    const result = await this.run((data, now, emit) => forceWake(data, now, sessionId, callerDisplayName, emit))
+    if (result.triggered) this.logger.emit('woke', { claimedCount: 0 })
+    return result
   }
 
   positionMove(sessionId: string, turnId: string | number, args: PositionMoveArgs): Promise<PositionMoveResult> {
@@ -225,15 +248,31 @@ export class HouseCore {
   }
 
   readV1L2State(session: string) {
-    return this.read((data, now) => readV1L2State(data, session, now))
+    return this.read((data, now) => {
+      const result = readV1L2State(data, session, now)
+      this.logger.emit('l2Checked', { readyCount: Number(result.enabled && result.published && !result.dnd && !result.forceWakeWindow) })
+      return result
+    })
   }
 
-  listV1L2Ready(owner: string) {
-    return this.read((data, now) => listV1L2Ready(data, owner, now))
+  async listV1L2Ready(owner: string) {
+    const result = await this.read((data, now) => listV1L2Ready(data, owner, now))
+    this.logger.emit('l2Checked', { readyCount: result.scopes.length })
+    return result
   }
 
-  runV1L2(command: HouseV1L2Command) {
-    return this.run((data, now, emit) => executeV1L2(data, now, emit, command))
+  async runV1L2(command: HouseV1L2Command) {
+    const logs: Array<() => void> = []
+    try {
+      const result = await this.run((data, now, emit) => executeV1L2(data, now, emit, command,
+        (event, meta) => logs.push(() => this.logger.emit(event, meta))))
+      for (const log of logs) log()
+      return result
+    } catch (error) {
+      const fault = error as { status?: unknown; code?: unknown } | undefined
+      if (fault?.status === 409) this.logger.emit('l2Rejected', { action: command.op, code: fault.code, epoch: command.input.epoch })
+      throw error
+    }
   }
 
   private applyConfig(data: HouseData, config: HouseConfig, now: number, emit: (event: HouseCoreEvent) => void): void {
@@ -253,14 +292,16 @@ export class HouseCore {
     return this.storage.enqueue(() => structuredClone(work(this.storage.view(), this.now())))
   }
 
-  private run<T>(work: (data: HouseData, now: number, emit: (event: HouseCoreEvent) => void) => T, settle = true): Promise<T> {
+  private run<T>(work: (data: HouseData, now: number, emit: (event: HouseCoreEvent) => void) => T, settle = true, touchActivity = false): Promise<T> {
     return this.storage.enqueue(() => {
       if (!this.started) throw new Error('house_core_not_started')
       const now = this.now()
       return this.apply((data, emit) => {
         pruneV1L2(data, now)
         if (settle && data.config.enabled) { pruneLedgers(data, now); settleSchedule(data, now, emit) }
-        return work(data, now, emit)
+        const result = work(data, now, emit)
+        if (settle && data.config.enabled) this.logger.emit('evaluated', { dnd: worldStatus(data).dnd, touchActivity })
+        return result
       })
     })
   }
@@ -283,6 +324,14 @@ export class HouseCore {
       if (changed(before.world, data.world) || changed(before.recent, data.recent) || before.config.enabled !== data.config.enabled) {
         const { worldState, recentActivityLog } = stateSnapshot(data)
         events.push({ type: 'state.mutated', data: { worldState, recentActivityLog } })
+      }
+      const agent = data.world?.agent
+      const prior = before.world?.agent
+      if (prior?.activeSlotId !== agent?.activeSlotId || prior?.dnd !== agent?.dnd
+          || prior?.isSleep !== agent?.isSleep || before.world?.pendingTransition?.kind !== data.world?.pendingTransition?.kind) {
+        const slot = data.schedule?.slots.findIndex(item => item.slotId === agent?.activeSlotId) ?? -1
+        this.logger.emit('switched', { slot: slot + 1, dnd: agent?.dnd ?? false,
+          deferred: data.world?.pendingTransition?.kind === 'schedule_transition' })
       }
       this.armTimer(data)
       for (const event of events) for (const listener of [...this.listeners]) {

@@ -123,6 +123,9 @@ export function createHouseApiClient(options: HouseApiClientOptions = {}) {
     saveBakedPrompts: (body: HouseApiRequests['saveBakedPrompts'], signal?: AbortSignal) => call('saveBakedPrompts', body, signal),
     saveAgentProfile: (body: HouseApiRequests['saveAgentProfile'], signal?: AbortSignal) => call('saveAgentProfile', body, signal),
     saveSchedule: (body: HouseApiRequests['saveSchedule'], signal?: AbortSignal) => call('saveSchedule', body, signal),
+    logs: (signal?: AbortSignal) => call('logs', undefined, signal),
+    setLogDebug: (enabled: boolean, signal?: AbortSignal) => call('setLogDebug', { enabled }, signal),
+    exportLogs: (signal?: AbortSignal) => call('exportLogs', undefined, signal),
     exportL3: (signal?: AbortSignal) => call('exportL3', undefined, signal),
   }
 }

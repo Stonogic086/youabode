@@ -1,5 +1,6 @@
 import type { HouseConflict, HouseErrorBody, HouseEvent } from '../house-web/core/http-protocol.js'
 import type { ScheduleIssue } from '../house-web/core/schedule-validator.js'
+import type { HouseLogger } from './logger.js'
 import type { HouseSettingsPatch } from './settings.js'
 import type { ValidationIssue } from './types.js'
 
@@ -7,6 +8,7 @@ export interface HouseCoreOptions {
   dataDir?: string
   now?: () => number
   config?: HouseSettingsPatch
+  logger?: HouseLogger
   onError?: (error: unknown) => void
 }
 
