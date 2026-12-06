@@ -1,15 +1,18 @@
+import {
+  DEFAULT_COMMAND_ALIASES, INVALID_COMMAND_ALIAS, distinctCommandAliases, effectiveCommandAliases,
+  validCommandAlias, type CommandAliases,
+} from '../../house/command-aliases.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Switch, TextField } from '../design/controls.tsx'
 import { Button, Chip, EmptyStateCard, SegmentedTabs } from '../design/primitives.tsx'
 import type { ToastItem } from '../design/primitives.tsx'
 import type { HouseLogEntry } from '../core/log-protocol.ts'
 export type { HouseLogEntry } from '../core/log-protocol.ts'
+export { DEFAULT_COMMAND_ALIASES, type CommandAliases } from '../../house/command-aliases.ts'
 
 // ── Props contract (Phase 1 logs / Phase 2 command aliases) ────────────────
 export type LogStreamState = 'live' | 'reconnecting' | 'core_offline'
 export type SettingsTab = 'general' | 'logs'
-export interface CommandAliases { status: string; wake: string }
-export const DEFAULT_COMMAND_ALIASES: CommandAliases = { status: '/状态', wake: '/强制唤醒' }
 
 export interface SettingsViewProps {
   isMobile: boolean
@@ -52,7 +55,7 @@ const T = {
   cmdTitle: '聊天命令别名', cmdBody: '可为常用指令设置更顺手的触发词，须以 / 开头且不含空格；留空或重置将恢复默认命令。',
   statusLabel: '查看状态', wakeLabel: '强制唤醒', wakeHint: '免打扰作息生效时，使用该命令可强制让 Ta 回复',
   save: '保存设置', reset: '恢复默认',
-  cmdInvalid: '命令须以 / 开头，长度 2~16 字，且不能包含空格或与其他命令重复',
+  cmdInvalid: INVALID_COMMAND_ALIAS,
   cmdSaved: '命令设置已保存，新指令立即生效',
 } as const
 
@@ -239,31 +242,27 @@ function LogsPanel(props: SettingsViewProps) {
 }
 
 // ── 通用 ────────────────────────────────────────────────────────────────────
-function commandFormatBad(value: string): boolean {
-  const v = value.trim()
-  if (!v) return false
-  const len = Array.from(v).length
-  return !v.startsWith('/') || len < 2 || len > 16 || /\s/.test(v)
-}
-
 function GeneralPanel({ commandsEditable = false, commands, onSaveCommands, onNotify }: SettingsViewProps) {
   const [draft, setDraft] = useState<CommandAliases>(commands ?? DEFAULT_COMMAND_ALIASES)
+  const saved = useRef(commands ?? DEFAULT_COMMAND_ALIASES)
   const [saving, setSaving] = useState(false)
-  useEffect(() => { setDraft(commands ?? DEFAULT_COMMAND_ALIASES) }, [commands])
+  useEffect(() => {
+    const prior = saved.current
+    const next = commands ?? DEFAULT_COMMAND_ALIASES
+    saved.current = next
+    setDraft(current => current.status === prior.status && current.wake === prior.wake ? next : current)
+  }, [commands])
 
-  const effective: CommandAliases = {
-    status: draft.status.trim() || DEFAULT_COMMAND_ALIASES.status,
-    wake: draft.wake.trim() || DEFAULT_COMMAND_ALIASES.wake,
-  }
-  const statusBad = commandFormatBad(draft.status)
-  const wakeBad = commandFormatBad(draft.wake) || effective.status === effective.wake
+  const statusBad = !validCommandAlias(draft.status)
+  const wakeBad = !validCommandAlias(draft.wake) || !distinctCommandAliases(draft)
   const locked = !commandsEditable || saving
 
   async function save() {
     if (locked || statusBad || wakeBad || !onSaveCommands) return
     setSaving(true)
     try {
-      await onSaveCommands(effective)
+      await onSaveCommands(draft)
+      setDraft(effectiveCommandAliases(draft))
       onNotify('ok', T.cmdSaved)
     } catch {
       // Failure copy is owned by the Phase 2 caller; keep the draft for retry.

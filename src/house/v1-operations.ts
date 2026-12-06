@@ -1,3 +1,4 @@
+import { effectiveCommandAliases } from './command-aliases.js'
 import type { HouseCommitToken, PositionMoveArgs, PositionMoveResult } from './core-contract.js'
 import { applyReplyTime, settleSchedule, worldStatus, type Emit } from './fsm.js'
 import { commitLedger, pruneLedgers } from './ledger.js'
@@ -5,9 +6,9 @@ import { executePositionMove, rejectedMove } from './position-move.js'
 import { sanitizePromptText } from './settings.js'
 import type { HouseData } from './storage.js'
 import { issueV1Receipt, receiptConflict, repeatableV1Operation, resolveV1Receipt, v1Hash, v1History } from './v1-idempotency.js'
-import {
-  HOUSE_V1_COMMANDS, type HouseV1CompleteRequest, type HouseV1IngressRequest,
-  type HouseV1IngressResponse, type HouseV1MoveRequest, type HouseV1MoveResponse,
+import type {
+  HouseV1CompleteRequest, HouseV1IngressRequest,
+  HouseV1IngressResponse, HouseV1MoveRequest, HouseV1MoveResponse,
 } from './v1-protocol.js'
 
 export type HouseV1Command = { session: string } & (
@@ -51,8 +52,9 @@ export function moveInHouseTurn(data: HouseData, now: number, emit: Emit, sessio
 
 function ingressDecision(data: HouseData, input: HouseV1IngressRequest): HouseV1IngressResponse {
   if (input.shape === 'other' || (input.shape === 'addressedPlain' && !input.addressed)) return { decision: 'pass' }
-  if (input.text === '/强制唤醒') return { decision: 'reply', replyText: '当前接入未启用强制唤醒' }
-  if (HOUSE_V1_COMMANDS.some(command => command.name === input.text)) {
+  const commands = effectiveCommandAliases(data.config.commandAliases)
+  if (input.text === commands.wake) return { decision: 'reply', replyText: '当前接入未启用强制唤醒' }
+  if (input.text === commands.status) {
     return { decision: 'reply', replyText: worldStatus(data).statusCommandReply }
   }
   return { decision: 'pass' }

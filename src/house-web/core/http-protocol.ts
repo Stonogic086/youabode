@@ -1,3 +1,4 @@
+import type { CommandAliases } from '../../house/command-aliases.js'
 import type { HouseDebugState, HouseLogEntry, HouseLogSnapshot, HouseRecentLogs } from './log-protocol.js'
 import type {
   AffectedScheduleSlot, BakedHouse, Blueprint, Catalog, RecentActivityLog, Schedule, ValidationIssue, WorldState,
@@ -5,6 +6,7 @@ import type {
 
 const root = '/api/house'
 const draftPath = `${root}/draft`
+const settingsPath = `${root}/settings`
 
 // B2b routes and browser clients consume the same wire contract.
 export const HOUSE_API_ROUTES = {
@@ -21,6 +23,8 @@ export const HOUSE_API_ROUTES = {
   saveBakedPrompts: { method: 'PUT', path: `${root}/baked-prompts`, format: 'json' },
   saveAgentProfile: { method: 'PUT', path: `${root}/agent-profile`, format: 'json' },
   saveSchedule: { method: 'PUT', path: `${root}/schedule`, format: 'json' },
+  getSettings: { method: 'GET', path: settingsPath, format: 'json' },
+  saveSettings: { method: 'PUT', path: settingsPath, format: 'json' },
   logs: { method: 'GET', path: `${root}/logs`, format: 'json' },
   setLogDebug: { method: 'PUT', path: `${root}/logs/debug`, format: 'json' },
   exportLogs: { method: 'GET', path: `${root}/logs/export-data`, format: 'json' },
@@ -116,6 +120,8 @@ export interface SaveScheduleResult {
   worldState: WorldState | null
 }
 
+export interface HouseConsoleSettings { commands: CommandAliases }
+
 export interface HouseErrorBody {
   code: string
   message: string
@@ -137,7 +143,7 @@ export interface HouseEventPayloads {
   'baked.updated': SaveBakedPromptsResult
   'schedule.updated': { schedule: Schedule }
   log: HouseLogEntry
-  'config.updated': Pick<HouseStateSnapshot, 'houseModuleEnabled'> & Partial<SaveAgentProfileResponse>
+  'config.updated': Pick<HouseStateSnapshot, 'houseModuleEnabled'> & Partial<SaveAgentProfileResponse & HouseConsoleSettings>
 }
 
 export type HouseEventType = typeof HOUSE_EVENT_TYPES[number]
@@ -152,6 +158,7 @@ export interface HouseApiRequests {
   publish: PublishRequest
   saveBakedPrompts: SaveBakedPromptsRequest
   saveAgentProfile: SaveAgentProfileRequest
+  saveSettings: HouseConsoleSettings
   setLogDebug: { enabled: boolean }
   saveSchedule: SaveScheduleRequest
 }
@@ -169,6 +176,8 @@ export interface HouseApiResults {
   saveBakedPrompts: SaveBakedPromptsResult
   saveAgentProfile: SaveAgentProfileResponse
   saveSchedule: SaveScheduleResult
+  getSettings: HouseConsoleSettings
+  saveSettings: HouseConsoleSettings
   logs: HouseRecentLogs
   setLogDebug: HouseDebugState
   exportLogs: HouseLogSnapshot

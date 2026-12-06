@@ -24,7 +24,7 @@ import { LiveView } from './views/LiveView.tsx'
 import { ScheduleView, type ScheduleDraft } from './views/ScheduleView.tsx'
 import type { AdapterLogTransport } from './core/log-protocol.ts'
 import { useSettingsLogs } from './core/use-settings-logs.ts'
-import { SettingsView } from './views/SettingsView.tsx'
+import { SettingsView, type CommandAliases } from './views/SettingsView.tsx'
 
 const STYLE_ID = 'hw-design-styles'
 
@@ -88,6 +88,12 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const [connState, setConnState] = useState<HouseConnectionState>('connecting')
   const [toasts, setToasts] = useState<ToastItem[]>([])
+  const [commands, setCommands] = useState<CommandAliases>()
+  const commandsRevision = useRef(0)
+  const updateCommands = useCallback((next: CommandAliases) => {
+    commandsRevision.current++
+    setCommands(next)
+  }, [])
 
   const bootstrappedRef = useRef(false)
   const editingRef = useRef(false)
@@ -114,6 +120,25 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
     coreOffline, connState, saveBlob)
   const coreEntryRef = useRef(onCoreEntry)
   coreEntryRef.current = onCoreEntry
+
+  useEffect(() => {
+    if (authMode !== 'unlocked' || tab !== 'settings' || coreOffline || connState === 'locked') return
+    const abort = new AbortController()
+    const revision = commandsRevision.current
+    void api.getSettings(abort.signal).then(result => {
+      if (!abort.signal.aborted && revision === commandsRevision.current) updateCommands(result.commands)
+    }).catch(() => {})
+    return () => abort.abort()
+  }, [api, authMode, connState, coreOffline, tab, updateCommands])
+
+  async function saveCommands(next: CommandAliases) {
+    try {
+      updateCommands((await api.saveSettings({ commands: next })).commands)
+    } catch (error) {
+      notify('danger', '保存失败，请重试。')
+      throw error
+    }
+  }
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -155,6 +180,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
         } else if (event.type === 'schedule.updated') {
           setBootstrap(prev => prev ? { ...prev, schedule: event.data.schedule } : prev)
         } else if (event.type === 'config.updated') {
+          if (event.data.commands) updateCommands(event.data.commands)
           setBootstrap(prev => prev ? {
             ...prev, hostMeta: event.data.hostMeta ?? { ...prev.hostMeta, houseModuleEnabled: event.data.houseModuleEnabled },
           } : prev)
@@ -176,7 +202,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
       onReconnect() { void loadBootstrap() },
     })
     return () => sub.close()
-  }, [api, authMode, loadBootstrap, notify])
+  }, [api, authMode, loadBootstrap, notify, updateCommands])
 
   const enterEditWithDraft = useCallback((draft: DraftSnapshot) => {
     setEditDraft(draft)
@@ -356,7 +382,8 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
                 />
               )
             ) : tab === 'settings' ? (
-              <SettingsView {...logProps} isMobile={isMobile} hasTopBanner={!bootstrap.hostMeta.houseModuleEnabled} onNotify={notify} />
+              <SettingsView {...logProps} isMobile={isMobile} hasTopBanner={!bootstrap.hostMeta.houseModuleEnabled} onNotify={notify}
+                commandsEditable={!!commands && !coreOffline && connState !== 'locked'} commands={commands} onSaveCommands={saveCommands} />
             ) : !bootstrap.hasPublishedBlueprint ? (
               <CenterCard
                 title="作息安排暂未解锁"

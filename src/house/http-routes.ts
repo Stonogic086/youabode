@@ -10,7 +10,7 @@ import type { HouseCore } from './core.js'
 
 export type HouseHttpCore = Pick<HouseCore, 'dataDir' | 'getConfig' | 'bootstrap' | 'state' | 'getDraft' | 'saveDraft' | 'deleteDraft'
   | 'previewPublish' | 'publish' | 'getTemplates' | 'saveSchedule' | 'saveBakedPrompts' | 'saveAgentProfile' | 'subscribe'>
-  & Partial<Pick<HouseCore, 'logger' | 'diagnosticSummary'>>
+  & Partial<Pick<HouseCore, 'logger' | 'diagnosticSummary' | 'getSettings' | 'saveSettings'>>
 
 export interface HouseHttpRoutes {
   core: HouseHttpCore
@@ -82,6 +82,8 @@ async function readBody<K extends keyof HouseApiRequests>(req: IncomingMessage, 
     saveDraft: isRecord(value.blueprint) && nullableString(value.expectedDraftUpdatedAt),
     previewPublish: isRecord(value.blueprint) && numericVersion(value.expectedPublishedRevision),
     publish: isRecord(value.blueprint) && numericVersion(value.expectedPublishedRevision),
+    saveSettings: Object.keys(value).length === 1 && isRecord(value.commands) && Object.keys(value.commands).length === 2
+      && typeof value.commands.status === 'string' && typeof value.commands.wake === 'string',
     setLogDebug: typeof value.enabled === 'boolean' && Object.keys(value).length === 1,
     saveSchedule: Array.isArray(value.slots) && value.slots.every(isRecord)
       && (value.timeZone === undefined || typeof value.timeZone === 'string')
@@ -142,9 +144,10 @@ export function houseHttpHandler({ core, auth, staticDir, events, features, onEr
         res.setHeader('Allow', allowed.join(', '))
         throw new RequestError(405, 'method_not_allowed', '请求方法不受支持')
       }
-      const diagnostics = key === 'logs' || key === 'setLogDebug' || key === 'exportLogs'
-      if (diagnostics && req.headers.authorization !== undefined) throw new RequestError(403, 'forbidden', '请解锁房屋控制台')
-      if ((req.method !== 'GET' || diagnostics || key === 'events') && !sameOrigin(req)) throw new RequestError(403, 'cross_origin', '请从房屋控制台同源页面提交')
+      const protectedRead = key === 'logs' || key === 'exportLogs' || key === 'getSettings'
+      const protectedRoute = protectedRead || key === 'setLogDebug' || key === 'saveSettings'
+      if (protectedRoute && req.headers.authorization !== undefined) throw new RequestError(403, 'forbidden', '请解锁房屋控制台')
+      if ((req.method !== 'GET' || protectedRead || key === 'events') && !sameOrigin(req)) throw new RequestError(403, 'cross_origin', '请从房屋控制台同源页面提交')
       const authenticatedBody = async <K extends Exclude<keyof HouseApiRequests, 'verifyPasscode'>>(route: K) => {
         const body = await readBody(req, route)
         authenticate() // A slow upload can span a passcode rotation.
@@ -174,6 +177,14 @@ export function houseHttpHandler({ core, auth, staticDir, events, features, onEr
         case 'saveBakedPrompts': return json(res, await core.saveBakedPrompts(await authenticatedBody(key)))
         case 'saveAgentProfile': return json(res, await core.saveAgentProfile(await authenticatedBody(key)))
         case 'saveSchedule': return json(res, await core.saveSchedule(await authenticatedBody(key)))
+        case 'getSettings': {
+          if (!core.getSettings) throw notFound()
+          return json(res, await core.getSettings())
+        }
+        case 'saveSettings': {
+          if (!core.saveSettings) throw notFound()
+          return json(res, await core.saveSettings(await authenticatedBody(key)))
+        }
         case 'logs': {
           if (!core.logger || !core.diagnosticSummary) throw notFound()
           const summary = core.diagnosticSummary(features)

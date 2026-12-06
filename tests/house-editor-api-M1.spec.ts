@@ -75,6 +75,9 @@ describe('House B1c shared API', () => {
     await api.saveBakedPrompts(prompt)
     const profile = { agentName: '小鱼', avatarUrl: null }
     await api.saveAgentProfile(profile)
+    await api.getSettings()
+    const settings = { commands: { status: '/看看', wake: '/叫醒' } }
+    await api.saveSettings(settings)
     await api.logs()
     await api.setLogDebug(true)
     await api.exportLogs()
@@ -86,6 +89,7 @@ describe('House B1c shared API', () => {
       ['POST', '/api/house/draft/preview-publish', 'include'], ['POST', '/api/house/publish', 'include'],
       ['GET', '/api/house/templates', 'include'], ['PUT', '/api/house/schedule', 'include'],
       ['PUT', '/api/house/baked-prompts', 'include'], ['PUT', '/api/house/agent-profile', 'include'],
+      ['GET', '/api/house/settings', 'include'], ['PUT', '/api/house/settings', 'include'],
       ['GET', '/api/house/logs', 'include'], ['PUT', '/api/house/logs/debug', 'include'],
       ['GET', '/api/house/logs/export-data', 'include'], ['GET', '/api/house/export/l3', 'include'],
     ])
@@ -95,8 +99,9 @@ describe('House B1c shared API', () => {
     expect(fetch.mock.calls[9]?.[1]?.body).toBe(JSON.stringify(schedule))
     expect(fetch.mock.calls[10]?.[1]?.body).toBe(JSON.stringify(prompt))
     expect(fetch.mock.calls[11]?.[1]?.body).toBe(JSON.stringify(profile))
-    expect(fetch.mock.calls[13]?.[1]?.body).toBe(JSON.stringify({ enabled: true }))
-    expect(Object.keys(HOUSE_API_ROUTES)).toHaveLength(17)
+    expect(fetch.mock.calls[13]?.[1]?.body).toBe(JSON.stringify(settings))
+    expect(fetch.mock.calls[15]?.[1]?.body).toBe(JSON.stringify({ enabled: true }))
+    expect(Object.keys(HOUSE_API_ROUTES)).toHaveLength(19)
     subscription.close()
   })
 

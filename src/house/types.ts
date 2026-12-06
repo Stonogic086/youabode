@@ -1,3 +1,4 @@
+import type { CommandAliases } from './command-aliases.js'
 export const HOUSE_SCHEMA_VERSION = '1.0' as const
 export type HouseSchemaVersion = typeof HOUSE_SCHEMA_VERSION
 
@@ -366,4 +367,5 @@ export interface HouseConfig {
   agentName?: string
   avatarUrl?: string
   templates: Record<string, string>
+  commandAliases?: Partial<CommandAliases>
 }

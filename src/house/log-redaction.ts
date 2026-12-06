@@ -5,7 +5,7 @@ const safeCodes = new Set([
   'EIO', 'EISDIR', 'ELOOP', 'EMFILE', 'ENAMETOOLONG', 'ENFILE', 'ENOENT', 'ENOMEM', 'ENOSPC', 'ENOTDIR',
   'ENOTEMPTY', 'ENOTFOUND', 'ENOTSUP', 'EPERM', 'EROFS', 'ETIMEDOUT', 'ERR_SQLITE_ERROR',
   'body_too_large', 'conflict', 'cross_origin', 'feature_disabled', 'forbidden', 'idempotency_conflict',
-  'internal_error', 'invalid_agent_profile', 'invalid_delivery_receipt', 'invalid_receipt', 'invalid_request',
+  'internal_error', 'invalid_agent_profile', 'invalid_command_aliases', 'invalid_delivery_receipt', 'invalid_receipt', 'invalid_request',
   'invalid_schedule', 'mailbox_full', 'method_not_allowed', 'not_found', 'stale_epoch', 'unauthorized',
 ])
 

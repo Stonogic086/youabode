@@ -11,7 +11,7 @@ export const HOUSE_V1_MOVE_DESCRIPTION = '在房屋内移动落脚点或进行�
 export const HOUSE_V1_TOOL: { name: typeof PERSONA_HOUSE_MOVE_TOOL; description: string; parameters: Record<string, unknown> } = {
   name: PERSONA_HOUSE_MOVE_TOOL, description: HOUSE_V1_MOVE_DESCRIPTION, parameters: z.toJSONSchema(HOUSE_V1_MOVE_ARGS),
 }
-export const HOUSE_V1_COMMANDS = [{ name: '/状态', kind: 'status' }] as const
+export interface HouseV1MetaCommand { name: string; kind: 'status' | 'force_wake' }
 
 export const HOUSE_V1_SNAPSHOT_DEFAULTS = {
   recentWindowHours: 12,
@@ -67,7 +67,7 @@ export type HouseV1MoveRequest = ReturnType<typeof HOUSE_V1_INPUTS.move>
 export type HouseV1CompleteRequest = ReturnType<typeof HOUSE_V1_INPUTS.complete>
 export interface HouseV1MetaResponse {
   apiMajor: 1; ready: true; published: boolean; features: HouseV1Features
-  commands: readonly (typeof HOUSE_V1_COMMANDS[number])[]; toolSchema?: typeof HOUSE_V1_TOOL
+  commands: readonly HouseV1MetaCommand[]; toolSchema?: typeof HOUSE_V1_TOOL
   snapshotDefaults: typeof HOUSE_V1_SNAPSHOT_DEFAULTS
   l2Options?: { claimLimit: boolean }
 }

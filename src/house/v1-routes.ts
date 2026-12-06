@@ -7,8 +7,8 @@ import { dispatchV1L2 } from './v1-l2-routes.js'
 import { HOUSE_V1_L2_OPTIONS } from './v1-l2-protocol.js'
 import { v1Hash } from './v1-idempotency.js'
 import {
-  HOUSE_V1_COMMANDS, HOUSE_V1_INPUTS, HOUSE_V1_SNAPSHOT_DEFAULTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath, isV1L2Route,
-  type HouseV1ContextResponse, type HouseV1Features, type HouseV1MetaResponse,
+  HOUSE_V1_INPUTS, HOUSE_V1_SNAPSHOT_DEFAULTS, HOUSE_V1_TOOL, HouseV1Error, houseV1RoutePath, isV1L2Route,
+  type HouseV1ContextResponse, type HouseV1Features, type HouseV1MetaCommand, type HouseV1MetaResponse,
 } from './v1-protocol.js'
 
 const bodyLimit = 64 * 1024
@@ -62,9 +62,12 @@ export function createHouseV1Handler({ core, token, features, now = Date.now }: 
         throw new HouseV1Error(405, 'method_not_allowed')
       }
       if (route === '/v1/meta') {
-        const { hasPublishedBlueprint } = await core.queryStatus()
-        return sendV1Json(res, { apiMajor: 1, ready: true, published: hasPublishedBlueprint, features,
-          commands: features.cmd ? HOUSE_V1_COMMANDS : [], ...(features.move && { toolSchema: HOUSE_V1_TOOL }),
+        const { published, commands: aliases } = await core.v1MetaState()
+        const commands: HouseV1MetaCommand[] = []
+        if (features.cmd) commands.push({ name: aliases.status, kind: 'status' })
+        if (features.l2) commands.push({ name: aliases.wake, kind: 'force_wake' })
+        return sendV1Json(res, { apiMajor: 1, ready: true, published, features,
+          commands, ...(features.move && { toolSchema: HOUSE_V1_TOOL }),
           snapshotDefaults: HOUSE_V1_SNAPSHOT_DEFAULTS,
           ...(features.l2 && { l2Options: HOUSE_V1_L2_OPTIONS }),
         } satisfies HouseV1MetaResponse)

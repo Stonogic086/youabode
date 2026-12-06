@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { ZodError } from 'zod'
 import type {
-  SaveAgentProfileRequest, SaveAgentProfileResponse,
+  HouseConsoleSettings, SaveAgentProfileRequest, SaveAgentProfileResponse,
   DraftSnapshot, HouseBootstrap, HouseStateSnapshot, HouseTemplate, PublishPreview, PublishRequest, PublishResult,
   SaveBakedPromptsRequest, SaveBakedPromptsResult, SaveDraftRequest, SaveScheduleRequest, SaveScheduleResult,
 } from '../house-web/core/http-protocol.js'
@@ -12,6 +12,7 @@ import type {
 import { diagnosticSummary } from './diagnostic-summary.js'
 import { HouseLogger } from './logger.js'
 import { defaultHouseDataDir, HouseStorage, type HouseData } from './storage.js'
+import { effectiveCommandAliases, INVALID_COMMAND_ALIAS } from './command-aliases.js'
 import { HouseValidationError } from './core-contract.js'
 import { houseHostMeta, resolveHouseSettings, type HouseSettingsPatch } from './settings.js'
 import {
@@ -112,6 +113,28 @@ export class HouseCore {
       if (error instanceof ZodError) throw new HouseValidationError({ code: 'invalid_agent_profile', message: error.issues[0]!.message })
       throw error
     }
+  }
+
+  getSettings(): Promise<HouseConsoleSettings> {
+    return this.read(data => ({ commands: effectiveCommandAliases(data.config.commandAliases) }))
+  }
+
+  async saveSettings(request: HouseConsoleSettings): Promise<HouseConsoleSettings> {
+    try {
+      const config = await this.updateConfig({ commandAliases: request.commands })
+      this.logger.emit('saved', { target: 'settings' })
+      return { commands: effectiveCommandAliases(config.commandAliases) }
+    } catch (error) {
+      if (error instanceof ZodError) throw new HouseValidationError({ code: 'invalid_command_aliases', message: INVALID_COMMAND_ALIAS })
+      throw error
+    }
+  }
+
+  v1MetaState() {
+    return this.run(data => ({
+      published: worldStatus(data).hasPublishedBlueprint,
+      commands: effectiveCommandAliases(data.config.commandAliases),
+    }))
   }
 
   bootstrap(): Promise<HouseBootstrap> { return this.run(data => blueprintBootstrap(data)) }
@@ -312,7 +335,9 @@ export class HouseCore {
       if (changed(before.config, data.config)) {
         const profileChanged = before.config.agentName !== data.config.agentName || before.config.avatarUrl !== data.config.avatarUrl
         events.push({ type: 'config.updated', data: { houseModuleEnabled: data.config.enabled,
-          ...(profileChanged && { hostMeta: houseHostMeta(data.config) }) } })
+          ...(profileChanged && { hostMeta: houseHostMeta(data.config) }),
+          ...(changed(before.config.commandAliases, data.config.commandAliases)
+            && { commands: effectiveCommandAliases(data.config.commandAliases) }) } })
       }
       if (changed(before.blueprint, data.blueprint) && data.blueprint) {
         const { revision, blueprintId } = data.blueprint

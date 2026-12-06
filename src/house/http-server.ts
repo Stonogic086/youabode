@@ -94,6 +94,7 @@ export class HouseHttpServer {
       if (current?.server !== server) { res.writeHead(503, { Connection: 'close' }).end(); return }
       const path = req.url?.split('?', 1)[0]
       const sensitive = path === logsPrefix || path?.startsWith(`${logsPrefix}/`) || path === HOUSE_API_ROUTES.events.path
+        || path === HOUSE_API_ROUTES.getSettings.path
       const loopback = isHouseLoopbackHost(current.config.host)
       if (!this.auth.required && ((loopback && !loopbackAuthority(req.headers.host)) || (!loopback && sensitive))) {
         res.writeHead(403, { Connection: 'close' }).end()

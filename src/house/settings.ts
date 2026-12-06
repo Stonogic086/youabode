@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import {
+  DEFAULT_COMMAND_ALIASES, INVALID_COMMAND_ALIAS, distinctCommandAliases, effectiveCommandAliases, validCommandAlias,
+} from './command-aliases.js'
 import type { HouseBootstrap } from '../house-web/core/http-protocol.ts'
 import { DEFAULT_HOUSE_AGENT_NAME, HOUSE_TEXT_LIMITS, houseTextLength, sanitizePromptText } from './house-text.ts'
 import { HOUSE_SCHEMA_VERSION, type HouseConfig } from './types.ts'
@@ -47,6 +50,11 @@ function validAvatarUrl(value: string): boolean {
   return value.length <= 2048 && /^https?:\/\/[^/\\\s]/iu.test(value) && !/[\s\\\p{Cc}]/u.test(value) && URL.canParse(value)
 }
 
+const commandAlias = z.string().refine(validCommandAlias, INVALID_COMMAND_ALIAS)
+const commandAliasesSchema = z.strictObject({
+  status: commandAlias.optional(), wake: commandAlias.optional(),
+}).refine(distinctCommandAliases, INVALID_COMMAND_ALIAS)
+
 export const HouseSettingsSchema = z.object({
   enabled: z.boolean().optional(),
   webUi: z.object({
@@ -57,6 +65,7 @@ export const HouseSettingsSchema = z.object({
     `显示名称最多 ${HOUSE_TEXT_LIMITS.agentName} 字`).optional(),
   avatarUrl: z.string().refine(validAvatarUrl, '头像须为 HTTP(S) 地址或有效大小的 PNG、JPEG、WebP、GIF 图片数据').optional(),
   templates: z.object(templateSchema).optional(),
+  commandAliases: commandAliasesSchema.optional(),
 })
 
 export type HouseSettingsPatch = Omit<Partial<HouseConfig>, 'webUi'> & { webUi?: Partial<HouseConfig['webUi']> }
@@ -65,6 +74,11 @@ export function resolveHouseSettings(patch: HouseSettingsPatch = {}, base?: Hous
   const value = HouseSettingsSchema.parse(patch)
   const agentName = Object.hasOwn(patch, 'agentName') ? value.agentName : base?.agentName
   const avatarUrl = Object.hasOwn(patch, 'avatarUrl') ? value.avatarUrl : base?.avatarUrl
+  const { status, wake } = effectiveCommandAliases(value.commandAliases ?? base?.commandAliases)
+  const commandAliases = {
+    ...(status !== DEFAULT_COMMAND_ALIASES.status && { status }),
+    ...(wake !== DEFAULT_COMMAND_ALIASES.wake && { wake }),
+  }
   return {
     schemaVersion: HOUSE_SCHEMA_VERSION,
     enabled: value.enabled ?? base?.enabled ?? true,
@@ -72,6 +86,7 @@ export function resolveHouseSettings(patch: HouseSettingsPatch = {}, base?: Hous
     agentName: agentName || DEFAULT_HOUSE_AGENT_NAME,
     ...(avatarUrl && validAvatarUrl(avatarUrl) ? { avatarUrl } : {}),
     templates: { ...HOUSE_DEFAULT_TEMPLATES, ...base?.templates, ...value.templates },
+    ...(Object.keys(commandAliases).length && { commandAliases }),
   }
 }
 
