@@ -10,7 +10,7 @@ const thirdParty = ['react', 'react-dom', 'scheduler', 'zod']
 // Copy named build inputs only, never the working directory, host package or a dataDir.
 export async function assembleHousePackage(out, web) {
   const host = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  const files = ['cli.mjs', 'index.mjs', 'index.d.mts', 'shared.mjs', 'house-web/app.js', 'house-web/index.html', 'THIRD_PARTY_LICENSES.txt']
+  const files = ['cli.mjs', 'index.mjs', 'index.d.mts', 'settings.mjs', 'settings.d.mts', 'shared.mjs', 'house-web/app.js', 'house-web/index.html', 'THIRD_PARTY_LICENSES.txt']
   await mkdir(join(out, 'house-web'), { recursive: true })
   for (const file of ['app.js', 'index.html']) await copyFile(join(web, file), join(out, 'house-web', file))
   await copyFile(join(root, 'LICENSE'), join(out, 'LICENSE'))
@@ -22,9 +22,14 @@ export async function assembleHousePackage(out, web) {
   }))
   await writeFile(join(out, 'THIRD_PARTY_LICENSES.txt'), notices.join('\n'))
   const manifest = { name: host.name, version: host.version, type: host.type, license: host.license,
+    description: host.description, publishConfig: { access: 'public' },
     author: host.author, repository: host.repository,
     engines: { node: host.engines.node }, bin: { youabode: './cli.mjs' },
-    exports: { '.': { types: './index.d.mts', import: './index.mjs' } }, types: './index.d.mts', files }
+    exports: {
+      '.': { types: './index.d.mts', import: './index.mjs' },
+      './settings': { types: './settings.d.mts', import: './settings.mjs' },
+    },
+    types: './index.d.mts', files }
   await writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
   await chmod(join(out, 'cli.mjs'), 0o755)
 }

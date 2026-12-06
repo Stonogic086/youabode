@@ -1,0 +1,60 @@
+name: Publish youabode to npm
+
+# 暂不发 npm（完成首次发布并在 npm 绑定 Trusted Publishing 后，再恢复 push: tags: ['v*'] 自动触发）
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.7.0'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+      - name: Ensure npm supports trusted publishing
+        run: |
+          check_npm() {
+            node -e '
+              const version = /^(\d+)\.(\d+)\.(\d+)(-[^+]+)?(?:\+.+)?$/.exec(process.argv[1]);
+              if (!version) process.exit(1);
+              const [major, minor, patch] = version.slice(1, 4).map(Number);
+              const cmp = major - 11 || minor - 5 || patch - 1;
+              process.exit(cmp > 0 || (cmp === 0 && !version[4]) ? 0 : 1);
+            ' "$(npm --version)"
+          }
+          if ! check_npm; then npm install -g npm@latest; fi
+          check_npm
+          npm --version
+      - run: pnpm install --frozen-lockfile
+      - name: Verify and build
+        run: pnpm typecheck && pnpm run build:youabode && pnpm test && pnpm run check:file-size && pnpm run check:oss-hygiene
+      - name: Check release version and registry
+        id: release
+        run: |
+          VERSION=$(node -p "require('./lib/youabode/package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v${VERSION}" ]]; then
+            printf "Tag %s does not match expected v%s\n" "$GITHUB_REF_NAME" "$VERSION" >&2
+            exit 1
+          fi
+          if result=$(npm view "youabode@${VERSION}" version --registry=https://registry.npmjs.org --json); then
+            node -e 'if (JSON.parse(process.argv[1]) !== process.argv[2]) process.exit(1)' "$result" "$VERSION"
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "youabode@${VERSION} is already on npm; skipping duplicate publish."
+          elif node -e 'if (JSON.parse(process.argv[1] || "{}").error?.code !== "E404") process.exit(1)' "$result"; then
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm registry query failed; publish aborted." >&2
+            exit 1
+          fi
+      - name: Publish with npm trusted publishing
+        if: steps.release.outputs.already_published != 'true'
+        run: npm publish ./lib/youabode --provenance --access public

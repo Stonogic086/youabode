@@ -27,8 +27,8 @@ curl --fail -H "Authorization: Bearer $HOUSE_API_TOKEN" http://127.0.0.1:18790/v
 - `move`、`ingress` 的原响应最多保留 7 天；操作结果共用最近 2,048 条窗口。窗口内按凭证、会话、操作及调用标识去重，更改参数使用原标识返回 `409`。这不是永久历史，一次入站事件是否已回到聊天仍由宿主管理。
 - `delta` 回执另存最近 2,048 条，有效 15 分钟。只提交模型实际读取的那一份；保留原 `completedAt` 供重试。过期、图纸修订或会话代次不匹配时重新取上下文，不补造确认。
 - `images` 的条目形如 `{ id, mimeType: 'image/png' }`；用同一凭证取 `GET /v1/assets/{id}`。引用限 5 分钟，单张限 4 MiB。`features.events` 为 `false`；控制台的 SSE 不是机器事件接口。
-- 运行诊断日志默认写入仓外 `dataDir/logs/youabode.jsonl`（严格零聊天隐私与凭证脱敏，单文件上限 1.8 MiB、最多保留 3 份），可在控制台「设置 → 日志」实时查看、临时开启 30 分钟详细追踪或一键导出 ≤ 1.8 MiB 的可读 `.log` 文件；「设置 → 通用」支持自定义 `/状态` 与 `/强制唤醒` 命令别名，并经 `GET /v1/meta` 的 `commands` 同步下发。
+- 运行诊断日志默认写入仓外 `dataDir/logs/youabode.jsonl`（严格零聊天隐私与凭证脱敏，单文件上限 1.8 MiB、最多保留 3 份），CLI 同时将单行结构化 JSONL 按级别输出到 `stdout`（`info`/`debug`）与 `stderr`（`warn`/`error`），方便容器或托管宿主采集；可在控制台「设置 → 日志」实时查看、临时开启 30 分钟详细追踪或一键导出 ≤ 1.8 MiB 的可读 `.log` 文件；「设置 → 通用」支持自定义 `/状态` 与 `/强制唤醒` 命令别名，并经 `GET /v1/meta` 的 `commands` 同步下发。
 
 ## 嵌入 TypeScript 宿主
 
-安装该归档后可以 `import { HouseCore, HouseStorage, createHouseSidecar, createHouseConsoleServer } from 'youabode'`；包根同时暴露 `/v1` 的 TypeScript 请求和响应类型，子路径 `youabode/settings` 导出配置校验与默认模板辅助。仅 `import` 不会监听端口。需要 HTTP 服务时调用 `await createHouseSidecar({ dataDir, token })`，停机时 `await sidecar.close()`。直接构造内核或存储的宿主应显式指定独占的仓外数据目录，自行管理生命周期。前端产物 `house-web/app.js` 另导出平台无关的 `mountHouseConsole(container, transport)`（可选接入 `transport.adapterLogs` 混编宿主适配层日志），供带管理后台的宿主按需嵌入房屋控制台。
+安装该归档后可以 `import { HouseCore, HouseStorage, createHouseSidecar, createHouseConsoleServer } from 'youabode'`；包根同时暴露 `/v1` 的 TypeScript 请求和响应类型，子路径 `youabode/settings` 导出配置校验与默认模板辅助。仅 `import` 不会监听端口。需要 HTTP 服务时调用 `await createHouseSidecar({ dataDir, token, onLog? })`（可选 `onLog` 回调用于直接订阅结构化日志事件），停机时 `await sidecar.close()`。直接构造内核或存储的宿主应显式指定独占的仓外数据目录，自行管理生命周期。前端产物 `house-web/app.js` 另导出平台无关的 `mountHouseConsole(container, transport)`（可选接入 `transport.adapterLogs` 混编宿主适配层日志），供带管理后台的宿主按需嵌入房屋控制台。

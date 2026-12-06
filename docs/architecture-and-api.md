@@ -103,7 +103,7 @@ youabode/
 - **双鉴权严格隔离**：`/v1/*` 仅校验 `Authorization: Bearer <token>`（SHA-256 + `timingSafeEqual`），WebUI Cookie 永不放行 `/v1/*`；`/api/house/*` 一旦检测到 `Authorization` 头直接 `403`，阻断机器令牌越权访问控制台。
 - **远端控制台保护**：监听非回环地址且未设 `HOUSE_WEBUI_PASSWORD` 时，`/api/house/*` 自动禁用（`403`）。
 - **单写入互斥与世界隔离**：`sidecar-directory.ts` 通过 `.youabode.lock.sqlite` 独占目录锁，防止双进程写坏状态。**一个实例对应一个独立人格世界**：不同人格分开 `--data-dir`；同一人格的多个聊天会话共享世界状态，账本按 `scope` 隔离。
-- **低基数错误、零隐私结构化日志与诊断导出**：机器接口请求体上限 64 KiB，错误只返回低基数 `code`，响应统一透出 `X-Request-Id`；`HouseLogger` 严格按白名单事件与字段落盘，永不记录聊天正文、提示词、密钥、Cookie 或原始账号（`scope` 仅保留 HMAC 后的 8 位 `scopeHash`，堆栈自动脱敏本机路径前缀）。内存环形缓存保留最近 500 条，磁盘写入 `dataDir/logs/youabode.jsonl`（单文件上限 1.8 MiB，最多滚动保留 3 份）；控制台鉴权下提供 `GET /api/house/logs`、`PUT /api/house/logs/debug`（详细追踪 30 分钟自动回落）、`GET /api/house/logs/export-data`（导出单份可读 `.log` 严格封顶 ≤ 1.8 MiB）及 `GET/PUT /api/house/settings`（命令别名），并通过 SSE 推送 `log` 与 `config.updated` 事件。
+- **低基数错误、零隐私结构化日志与诊断导出**：机器接口请求体上限 64 KiB，错误只返回低基数 `code`，响应统一透出 `X-Request-Id`；`HouseLogger` 严格按白名单事件与字段落盘，永不记录聊天正文、提示词、密钥、Cookie 或原始账号（`scope` 仅保留 HMAC 后的 8 位 `scopeHash`，堆栈自动脱敏本机路径前缀）。内存环形缓存保留最近 500 条，磁盘写入 `dataDir/logs/youabode.jsonl`（单文件上限 1.8 MiB，最多滚动保留 3 份）；控制台鉴权下提供 `GET /api/house/logs`、`PUT /api/house/logs/debug`（详细追踪 30 分钟自动回落）、`GET /api/house/logs/export-data`（导出单份可读 `.log` 严格封顶 ≤ 1.8 MiB）及 `GET/PUT /api/house/settings`（命令别名），并通过 SSE 推送 `log` 与 `config.updated` 事件。独立 CLI 同时按单行 JSONL 将 `info`/`debug` 输出至 `stdout`、`warn`/`error` 输出至 `stderr`；ESM 调用方可通过 `createHouseSidecar({ onLog })` 订阅同源结构化日志流。
 
 ### 3. ESM 直接嵌入与控制台嵌入
 
@@ -117,6 +117,7 @@ import { HouseSettingsSchema, resolveHouseSettings, HOUSE_DEFAULT_TEMPLATES } fr
 
 - 仅 `import` 不监听端口、不写磁盘。需要 HTTP + WebUI 时调用 `await createHouseSidecar({ dataDir, token })`，停机调用 `await sidecar.close()`；如需将控制台 HTTP 服务与 `HouseCore` 解耦隔离，可调用 `createHouseConsoleServer(core, options)`；子路径 `youabode/settings` 导出配置校验、默认模板等前端/宿主共用辅助。
 - **前端控制台嵌入（`house-web/app.js`）**：导出平台无关的 `mountHouseConsole(container, transport)`（`transport` 可注入宿主代理的 `fetch`、`eventSource` 及可选 `adapterLogs` 日志桥接，返回卸载函数），允许带管理后台的宿主直接嵌入总览、装修、作息与设置（命令别名/实时日志）视图，并与独立控制台读写同一份房屋数据；接入 `adapterLogs` 后可在「设置 → 日志」中与主仓日志按时间混排展示及一键导出（主仓离线时亦可降级查看并导出适配层日志）。
+  - **`transport.adapterLogs` 最小契约**：`fetchRecent(): Promise<{ adapterName: string; adapterVersion: string; hostMode: 'managed' | 'external'; entries: HouseLogEntry[] }>`，可选 `subscribe?(onEntry: (entry: HouseLogEntry) => void): () => void`（返回取消订阅函数）；每条 `HouseLogEntry` 结构为 `{ ts: number, level: 'debug' | 'info' | 'warn' | 'error', source: 'core' | 'adapter', module: string, msg: string, req?: string, scope?: string, meta?: Record<string, string | number | boolean> }`（适配层传入 `source: 'adapter'`，同样须遵守零聊天正文、零密钥脱敏约束）。
 - L2 深度宿主可通过 `sidecar.core` 或独占目录的 `new HouseCore({ dataDir })`（自行 `start()`/`stop()`）接入原生能力：
   - `core.subscribe(listener)`：订阅 `dnd.ended`（触发代收补发）、`schedule.switched`、`state.mutated`、`blueprint.saved`；
   - `core.triggerForceWake(sessionId, callerName)`：执行 `/强制唤醒` 并开启临时唤醒窗口；

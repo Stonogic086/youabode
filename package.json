@@ -1,6 +1,7 @@
 {
   "name": "youabode",
-  "version": "0.1.1",
+  "version": "0.2.0",
+  "description": "YouAbode (筑由) — an embeddable physical-house engine and standalone WebUI console for AI personas",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -16,12 +17,16 @@
     ".": {
       "types": "./lib/youabode/index.d.mts",
       "import": "./lib/youabode/index.mjs"
+    },
+    "./settings": {
+      "types": "./lib/youabode/settings.d.mts",
+      "import": "./lib/youabode/settings.mjs"
     }
   },
   "types": "./lib/youabode/index.d.mts",
   "scripts": {
     "build": "tsdown && node scripts/package-house-sidecar.mjs",
-    "build:youabode": "tsdown --filter house-web && tsdown --filter youabode && node scripts/package-house-sidecar.mjs",
+    "build:youabode": "tsdown --filter house-web && tsdown --filter youabode && tsdown --filter youabode-settings && node scripts/package-house-sidecar.mjs",
     "build:house-web": "tsdown --filter house-web",
     "pack:youabode": "npm run build:youabode && npm pack ./lib/youabode --offline --ignore-scripts",
     "house:preview": "node scripts/house-web-dev.mjs",

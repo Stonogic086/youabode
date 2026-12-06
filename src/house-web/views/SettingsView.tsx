@@ -45,7 +45,7 @@ const T = {
   download: '下载诊断日志', downloading: '正在打包…', downloadOk: '诊断日志已下载', downloadFail: '诊断日志导出失败，请稍后重试',
   copy: '复制当前视图', copied: '已复制当前筛选日志', clear: '清屏',
   debugTitle: '详细追踪（Debug）',
-  debugOff: '默认仅记录关键状态与异常；排查偶发问题时可临时开启（30 分钟后自动关闭，仍不含聊天内容）。',
+  debugOff: '默认仅记录关键状态与异常；排查偶发问题时可临时开启（30 分钟后自动关闭）。',
   debugOn: (mm: number) => `已开启详细追踪，将在 ${mm} 分钟后自动关闭`,
   debugFail: '切换详细追踪失败，请检查服务连接',
   standalone: '当前为独立控制台模式，仅显示主仓日志',

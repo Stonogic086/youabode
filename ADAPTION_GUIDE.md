@@ -68,7 +68,7 @@ Sidecar地址与API Major = __   禁用/卸载路径 = __
 5. **`POST /v1/move`**（**L1-Move**）：只把 `meta.toolSchema` 暴露给模型；`scope/turnId/callId` 由宿主可信上下文注入。请求 `{"scope":"...","turnId":"r18","callId":"c1","args":{"room":"客厅","anchor":"沙发","activity":"看电视"}}` → 返回 `{"ok":true,"moveType":"room_change","feedbackText":"..."}` 直接回传模型（跨重启幂等，同 `callId` 改参返 `409`）。
 
 ### 3.3 可选扩展与预留切面
-6. **面板嵌入**（可选扩展）：`house-web/app.js` 导出 `mountHouseConsole(container, transport)`，支持带管理后台的宿主按需挂载筑由控制台（传入代理 `fetch` 与 `eventSource`）。作为推荐可观测性实践，宿主还可传入可选的 `transport.adapterLogs`（`fetchRecent` / `subscribe`），将脱敏后的 `[adapter/*]` 内存日志与主仓 `[core/*]` 日志混编进「设置 → 日志」视窗及一键导出 `.log` 文件（不单列矩阵扩展标签；主仓离线时仍可降级导出适配层日志）。建议胶水层统一写宿主原生日志器并打印响应头 `X-Request-Id` 与错误码，方便一秒区分主仓与适配层故障。
+6. **面板嵌入**（可选扩展）：`house-web/app.js` 导出 `mountHouseConsole(container, transport)`，支持带管理后台的宿主按需挂载筑由控制台（传入代理 `fetch` 与 `eventSource`）。作为推荐可观测性实践，宿主还可传入可选的 `transport.adapterLogs` 将脱敏后的 `[adapter/*]` 内存日志与主仓 `[core/*]` 日志混编进「设置 → 日志」视窗及一键导出 `.log` 文件（不单列矩阵扩展标签；主仓离线时仍可降级导出适配层日志）：`fetchRecent()` 返回 `{ adapterName, adapterVersion, hostMode: 'managed' | 'external', entries }`，可选 `subscribe(onEntry)` 返回取消订阅函数，每条记录结构为 `{ ts, level, source: 'adapter', module, msg, req?, scope?, meta? }`（`meta` 仅允许 `string | number | boolean` 脱敏标量）。托管 Sidecar CLI 会将 `info`/`debug` 单行 JSONL 写到 `stdout`、`warn`/`error` 写到 `stderr`，宿主可直接采集 `stderr` 并入适配层日志环，便于主仓启动失败时定位原因；同时建议胶水层统一写宿主原生日志器并打印响应头 `X-Request-Id` 与错误码，方便一秒区分主仓与适配层故障。
 7. **`GET /v1/assets/{id}`**（协议预留切面）：暂未对应正式产品功能，不计入核心评级；若启用 `assets`，须携 Bearer 获取图片字节交给宿主原生图片接口，**禁发带鉴权 URL 到聊天或外部服务**。
 
 ### 3.4 L2 独立接线
