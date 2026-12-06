@@ -17,6 +17,14 @@
 - **适配文案对齐**：适配胶水注入模型的文案须与主仓原生接入在同一场景使用的文案对齐。主仓接口已返回的文案须原样透传；胶水只负责宿主所需的格式和位置，不得改写或添加回复指令。
 - **提交与开源卫生门禁**：提交前须通过 `pnpm run check:file-size:index`（见 [scripts/file-size/policy.mjs](scripts/file-size/policy.mjs)）与 `pnpm run check:oss-hygiene`（见 [scripts/check-oss-hygiene.mjs](scripts/check-oss-hygiene.mjs)）。
 
+## 发版与 Changelog 规范
+
+适用于主仓 `CHANGELOG.md` 及各关联插件/适配仓的 Release Note（正例见 [CHANGELOG.md#v021](CHANGELOG.md#v021)，反例见 [youabode_astrbot v0.1.2](https://github.com/Stonogic086/youabode_astrbot/releases/tag/v0.1.2)）：
+
+- **用户视角优先**：优先写用户可见的功能与体验变化，避免堆砌内部函数名、配置键、错误码或实现细节。
+- **Bug 修复按现象描述**：采用用户反馈视角写明修复了什么问题，禁止写成仅开发者能看懂的内部排查术语。
+- **适配/破坏性变更单列**：仅当存在需要外部宿主或适配插件配合的接口、配置或破坏性变更时，另行简短注明迁移影响。
+
 ## 项目文档入口
 
 - **项目总览与安装入口**：[README.md](README.md)、[独立 Sidecar 与 ESM 说明](docs/house-sidecar.md)

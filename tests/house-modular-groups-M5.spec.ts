@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { buildFloorplanRooms, renderFloorplan } from '../src/house-web/canvas/floorplan-renderer.js'
+import { LIGHT_PAPER_TOKENS } from '../src/house-web/design/theme-tokens.js'
 import { buildItems } from '../src/house/baker-prepass.js'
 import { createScene } from '../src/house/baker-scene.js'
 import { bakeHouse } from '../src/house/baker.js'
@@ -70,10 +72,42 @@ describe('M5 共享拼接与烘焙', () => {
       expect(groups[0]!.canvasLabel).toBe(`成组${label}`)
     })
 
-  it('六个相连台面仅两个上有物件，只列实际的煤气灶和洗手台', () => {
+  it('相连台面把煤气灶和洗手台收进组名，桌面描述保留其他配件', () => {
     const counters = row('kitchen_counter', 6, 2, 5)
-    expectGroupLabel([...counters, surface('stove', 'gas_stove', counters[0]!.id),
-      surface('sink', 'sink_kitchen', counters[5]!.id)], 'group_kitchen_counter_1', '带煤气灶、洗手台的成组橱柜台面')
+    const groupId = 'group_kitchen_counter_1'
+    const baked = expectGroupLabel([...counters, surface('stove', 'gas_stove', counters[0]!.id),
+      surface('cookware', 'cookware_set', counters[1]!.id), surface('knife', 'knife_set', counters[2]!.id),
+      surface('coffee', 'coffee_machine', counters[3]!.id), surface('sink', 'sink_kitchen', counters[5]!.id)],
+    groupId, '带煤气灶、洗手台的成组橱柜台面')
+    for (const text of [baked.furnitureViews[groupId]!, baked.roomViews.r_main!.from_op_main!]) {
+      expect(text.match(/上面放着[^，）。]+/)?.[0]).toBe('上面放着锅具套组、刀具套组、胶囊咖啡机')
+    }
+    expect(baked.entityIndex[groupId]!.surfaceChildren).toEqual(['stove', 'cookware', 'knife', 'coffee', 'sink'])
+    expect(baked.aliasMap.r_main!.煤气灶).toEqual({ targetType: 'redirect_anchor', anchorId: groupId })
+  })
+
+  it('实时画布选中已吸收的煤气灶时显示所属组名', () => {
+    vi.stubGlobal('Path2D', class { rect() {} })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const fillText = vi.fn()
+    const ctx = new Proxy({ fillText, measureText: (s: string) => ({ width: s.length * 12 }) }, {
+      get: (target, prop) => prop in target ? Reflect.get(target, prop) : () => {},
+    }) as unknown as CanvasRenderingContext2D
+    const counters = row('kitchen_counter', 2)
+    const { floors: [floor] } = house([...counters, surface('stove', 'gas_stove', counters[0]!.id)])
+    const params = {
+      mode: 'live', tokens: LIGHT_PAPER_TOKENS, floor, rooms: buildFloorplanRooms(floor, { [seed.id]: cells }),
+      viewport: { scale: 36, offset: { x: 20, y: 20 } }, width: 640, height: 560, cornerMarks: false,
+    } as const
+    const label = '带煤气灶的成组橱柜台面'
+    renderFloorplan(ctx, params)
+    expect(fillText.mock.calls.map(([name]) => name)).not.toContain(label)
+    fillText.mockClear()
+    const groups = renderFloorplan(ctx, { ...params, selectedIds: new Set(['stove']) })
+    expect(groups[0]).toMatchObject({ canvasLabel: label, absorbedSurfaceIds: ['stove'] })
+    const labels = fillText.mock.calls.map(([name]) => name)
+    expect(labels).toContain(label)
+    expect(labels).not.toContain('煤气灶')
   })
 
   it('餐桌上的非同组摆件带花花瓶不进入组名，仍保留为普通桌面子件', () => {
@@ -106,15 +140,35 @@ describe('M5 共享拼接与烘焙', () => {
     expect(baked.entityIndex.pc!.targetAnchorId).toBe('group_dining_1')
   })
 
+  it('只吸收已成组主件上的可见同组表面配件', () => {
+    const entities = [...row('kitchen_counter', 2), item('desk', 'desk_wood', 4, 8),
+      item('chair', 'chair_desk', 4, 9), item('solo_desk', 'desk_wood', 10, 8),
+      surface('stove', 'gas_stove', 'kitchen_counter_0'), surface('laptop', 'laptop', 'desk'),
+      surface('coffee', 'coffee_machine', 'kitchen_counter_1'), surface('vase', 'vase_flower', 'desk', 1),
+      surface('lamp', 'table_lamp', 'desk', 1), surface('solo_laptop', 'laptop', 'solo_desk'),
+      { ...surface('hidden_laptop', 'laptop', 'desk'), hidden: true },
+      surface('wrong_host', 'laptop', 'kitchen_counter_1')]
+
+    const { absorbedSurfaceIds } = resolveFloorModularGroups(house(entities).floors[0], roomByCell)
+    expect(absorbedSurfaceIds).toEqual(new Set(['stove', 'laptop']))
+  })
+
   it('书桌组：书桌/大书桌分别搭配台式/笔记本电脑与大小办公椅、宽电竞椅，并忽略非同组桌面件', () => {
     const d1 = item('d1', 'desk_wood', 4, 5), c1 = item('c1', 'chair_desk', 4, 6)
     const pc = surface('pc', 'desktop_pc', d1.id), vase = surface('vase', 'vase_flower', d1.id, 1)
     const baked1 = expectGroupLabel([d1, c1, pc, vase], 'group_desk_1', '带台式电脑、办公椅的书桌')
-    expect(baked1.furnitureViews.group_desk_1).toContain('上面放着台式电脑、带花花瓶')
+    for (const text of [baked1.furnitureViews.group_desk_1!, baked1.roomViews.r_main!.from_op_main!]) {
+      expect(text.match(/上面放着[^，）。]+/)?.[0]).toBe('上面放着带花花瓶')
+    }
 
     const d2 = item('d2', 'desk_large', 4, 5), c2 = item('c2', 'chair_desk_small', 5, 7)
     const lap = surface('lap', 'laptop', d2.id), lamp = surface('lamp', 'table_lamp', d2.id, 1)
     expectGroupLabel([d2, c2, lap, lamp], 'group_desk_1', '带笔记本电脑、办公椅的大书桌')
+    const laptopOnly = expectGroupLabel([d2, c2, lap, item('plant', 'pot_plant', 7, 5)],
+      'group_desk_1', '带笔记本电脑、办公椅的大书桌')
+    expect(laptopOnly.furnitureViews.group_desk_1).toContain('前，面朝带笔记本电脑、办公椅的大书桌，旁紧挨着盆栽')
+    expect(laptopOnly.furnitureViews.group_desk_1).not.toContain('上面放着')
+    expect(laptopOnly.roomViews.r_main!.from_op_main).not.toContain('上面放着')
 
     const d3 = item('d3', 'desk_wood', 4, 5), gc = item('gc', 'gaming_chair', 4, 6)
     expectGroupLabel([d3, gc], 'group_desk_1', '带电竞椅的书桌')

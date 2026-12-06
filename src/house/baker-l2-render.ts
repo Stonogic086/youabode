@@ -10,7 +10,7 @@ import { assignThings, zonePosition, type Feature, type Thing, type Things } fro
 import type { Index, Items } from './baker-prepass.js'
 import { defaultCell, type Entry, type Walkable } from './baker-walkable.js'
 
-import { curvedWalls, deviation, joinWords, orderLocal, orthogonalWalls, words } from './baker-l2-walls.js'
+import { curvedWalls, deviation, orderLocal, orthogonalWalls, renderThings } from './baker-l2-walls.js'
 
 function simplify(points: Point[], start: number, end: number, output: Point[]): void {
   let threshold = 2, split = -1
@@ -69,10 +69,10 @@ function interiorWalls(zone: Zone, zones: Zone[], topology: Topology, list: Thin
       continue
     }
     const holes = items.filter(item => item.feature?.kind === 'inner')
-    if (holes.length) result.push(`${wall.name}上${joinWords(holes.map(item => words(item, things)))}`)
+    if (holes.length) result.push(`${wall.name}上${renderThings(holes, things)}`)
     for (const [label, normal] of wallNames) {
       const group = items.filter(item => item.inner?.normal === normal && !holes.includes(item)).sort(orderLocal(zone, zone.facing))
-      if (group.length) result.push(`${wall.name}${label}${joinWords(group.map(item => words(item, things)))}`)
+      if (group.length) result.push(`${wall.name}${label}${renderThings(group, things)}`)
     }
   }
   return result
@@ -92,7 +92,7 @@ function zoneText(scene: Scene, room: Room, walk: Walkable, zone: Zone, zones: Z
     byPosition.get(item.position ?? '正中')!.push(item)
   }
   return [...exterior, ...interior, ...[...byPosition].map(([position, group]) =>
-    position + joinWords(group.map(item => words(item, things, true))))].join('；') || '空旷无物'
+    position + renderThings(group, things, { island: true }))].join('；') || '空旷无物'
 }
 
 const turnText: Record<Turn, string> = {

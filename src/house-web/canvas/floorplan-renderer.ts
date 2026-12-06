@@ -126,7 +126,7 @@ function drawRoomLabels(ctx: Ctx, sc: FloorplanScene): void {
 // ④ Furniture: floor → wall → surface ────────────────────────
 function drawFurniture(ctx: Ctx, sc: FloorplanScene) {
   const { floor, mode, selectedIds, invalidIds } = sc.p
-  const { groups, groupByEntityId } = resolveFloorModularGroups(floor, sc.roomByCell)
+  const { groups, groupByEntityId, absorbedSurfaceIds } = resolveFloorModularGroups(floor, sc.roomByCell)
   const byId = new Map(floor.entities.map(e => [e.id, e]))
   const showLabel = (mode === 'edit' || mode === 'l3-export') && sc.s >= 18
   for (const placement of ['floor', 'wall', 'surface'] as const) {
@@ -145,13 +145,14 @@ function drawFurniture(ctx: Ctx, sc: FloorplanScene) {
       renderFurnitureItem(ctx, e, item, sc.t, {
         x: tl.x, y: tl.y, cellPx: sc.s, rotation, selected, invalid: invalidIds?.has(e.id),
         showFacing: mode === 'edit' && (isPreview || selected || placement !== 'surface'),
-        showLabel: !groupByEntityId.has(e.id) && (showLabel || (selected && mode !== 'mini')),
+        showLabel: !groupByEntityId.has(e.id) && !absorbedSurfaceIds.has(e.id) && (showLabel || (selected && mode !== 'mini')),
       })
       if (isPreview) ctx.restore()
     }
     if (placement === 'floor' && mode !== 'mini') {
       for (const group of groups) {
-        if (!showLabel && !group.memberIds.some(id => selectedIds?.has(id))) continue
+        if (!showLabel && !group.memberIds.some(id => selectedIds?.has(id)) &&
+            !group.absorbedSurfaceIds.some(id => selectedIds?.has(id))) continue
         const p = toScreen(sc, group.anchor), { left, right, top, bottom } = group.box
         drawFurnitureLabel(ctx, group.canvasLabel, p.x, p.y, sc.s, sc.t, {
           w: (right - left) * sc.s, h: (bottom - top) * sc.s,

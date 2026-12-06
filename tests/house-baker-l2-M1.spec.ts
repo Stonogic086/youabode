@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { bakeHouse } from '../src/house/baker.js'
+import { bakeDraftRoomPreview } from '../src/house/baker-preview.js'
 import { floodFillRooms } from '../src/house/flood-fill.js'
 import { HOUSE_CATALOG } from '../src/house/catalog.js'
-import { starterTwoBedroom } from '../src/house/templates.js'
+import { starterOneBedroom, starterTwoBedroom } from '../src/house/templates.js'
 import { validateBlueprint } from '../src/house/validator.js'
 import { normalizeBlueprintCoords } from '../src/house/geometry.js'
 import { buildTopology, probeEntrance, traceLoops } from '../src/house/baker-l2-topology.js'
@@ -62,6 +63,74 @@ describe('L2 确定性烘焙规范', () => {
     expect(baked.aliasMap.r_main!.书架).toBeUndefined()
   })
 
+  it('同墙普通窗与挂画各按量词合并，落地窗和窗前家具各自保留', () => {
+    const windows = [1, 5, 10].map((x, i) => opening(`win_${i}`, 'window', 'h', x, 0, 2))
+    const art = [2, 4].map((y, i): Entity => ({
+      id: `art_${i}`, catalogId: 'wall_art', name: '挂画', parentId: 'r_main', rotation: 0,
+      mountedEdge: { axis: 'v', x: 14, y, facing: 'W' },
+    }))
+    const bp = fixture([{ seed: room('r_main', '展厅', 6, 5), cells: rectangle(14, 8) }],
+      [main('h', 6, 8), ...windows], art)
+    const view = () => bake(bp).roomViews.r_main!.from_op_main!
+    expect(view()).toContain('正对面墙开着3扇窗')
+    expect(view()).toContain('挂着2幅挂画')
+    bp.floors[0].openings[3] = opening('win_floor', 'floor_window', 'h', 10, 0, 4)
+    expect(view()).toContain('正对面墙开着2扇窗、一扇落地窗')
+    bp.floors[0].openings[3] = windows[2]!
+    bp.floors[0].entities.push(floorItem('stand', 'tv_stand', 'r_main', 0, 0))
+    expect(view()).toMatch(/开着一扇窗，窗前靠着墙角的电视柜，开着2扇窗/)
+  })
+
+  it('开口旁的附着盆栽计数，带旁件的开口独立描述', () => {
+    const doors = [1, 5, 10].map((x, i) => opening(`door_${i}`, 'door', 'h', x, 8, 2))
+    const bp = fixture([{ seed: room('r_main', '客厅', 6, 10), cells: rectangle(14, 8, 0, 8) },
+      { seed: room('r_bed', '卧室', 6, 3), cells: rectangle(14, 8) }],
+    [main('h', 6, 16), ...doors], [1, 2].map(x => floorItem(`plant_${x}`, 'pot_plant', 'r_main', x, 8)))
+    const view = bakeDraftRoomPreview(bp, 'r_main')!.views.find(view => view.id === 'op_main')!
+    expect(view.text).toContain('通往卧室的门（旁有2盆盆栽），2扇通往卧室的门')
+  })
+
+  it('隔断墙的内窗和同侧挂件分别合并，普通外门保留外门名词', () => {
+    const windows = [3, 6].map((x, i) => opening(`win_${i}`, 'window', 'h', x, 4, 2))
+    const doors = [3, 6].map((y, i) => opening(`door_${i}`, 'door', 'v', 16, y, 2))
+    const art = [9, 11].map((x, i): Entity => ({
+      id: `art_${i}`, catalogId: 'wall_art', name: '挂画', parentId: 'r_main', rotation: 0,
+      mountedEdge: { axis: 'h', x, y: 4, facing: 'S' },
+    }))
+    const bp = fixture([{ seed: room('r_main', '展厅', 6, 8), cells: rectangle(16, 10) }],
+      [main('h', 7, 10), ...windows, ...doors], art, [wall('split', 'h', 2, 4, 12)])
+    const text = bake(bp).roomViews.r_main!.from_op_main!
+    expect(text).toContain('隔断墙上开着2扇内窗')
+    expect(text).toMatch(/隔断墙[^；。]*挂着2幅挂画/)
+    expect(text).toContain('2扇外门')
+  })
+
+  it('一居室客厅南墙合并三扇窗，卧室与餐厅分别借光', () => {
+    const { l1StaticPrompt, roomViews } = bake(starterOneBedroom(TEST_TIME))
+    expect(roomViews.r_14!.from_op_11).toMatch(/正对面墙[^；]*开着3扇窗/)
+    expect(l1StaticPrompt).toMatch(/^- 卧室（[^）]*，东玻璃门）/m)
+    expect(l1StaticPrompt).toMatch(/^- 餐厅（[^）]*，北玻璃门）/m)
+    expect(l1StaticPrompt).toMatch(/^- 厨房（[^）]*，西窗）/m)
+    expect(l1StaticPrompt).toMatch(/^- 阳台（[^）]*，东侧栏杆采光、北侧栏杆采光）/m)
+    expect(l1StaticPrompt).not.toMatch(/(?:卧室|餐厅)经两侧相对采光面/)
+    expect([...l1StaticPrompt].length).toBeLessThanOrEqual(460)
+  })
+
+  it('玻璃推拉门只向有直接采光的邻房借光', () => {
+    const bp = fixture([
+      { seed: room('r_main', '甲厅', 2, 2), cells: rectangle(6, 6) },
+      { seed: room('r_middle', '乙厅', 8, 2), cells: rectangle(6, 6, 6) },
+      { seed: room('r_last', '丙厅', 14, 2), cells: rectangle(6, 6, 12) },
+    ], [main('h', 2, 6), opening('glass_1', 'open_arch', 'v', 6, 1, 4), opening('glass_2', 'open_arch', 'v', 12, 1, 4)])
+    const dark = bake(bp).l1StaticPrompt
+    for (const name of ['甲厅', '乙厅', '丙厅']) expect(dark).toMatch(new RegExp(`^- ${name}（[^）]*，无窗）`, 'm'))
+    bp.floors[0].openings.push(opening('outside_win', 'window', 'v', 0, 1, 2))
+    const { l1StaticPrompt } = bake(bp)
+    expect(l1StaticPrompt).toMatch(/^- 甲厅（[^）]*，西窗）/m)
+    expect(l1StaticPrompt).toMatch(/^- 乙厅（[^）]*，西玻璃门）/m)
+    expect(l1StaticPrompt).toMatch(/^- 丙厅（[^）]*，无窗）/m)
+  })
+
   it('T-02 凹门厅扩宽发生在第 3 格，正交主卧不会误报弧形', () => {
     const bp = fixture([{ seed: room('r_main', '主卧', 5, 4, 'bedroom'), cells: [...rectangle(10, 10), ...rectangle(3, 3, 3, 10)] }],
       [main('h', 4, 13)])
@@ -97,6 +166,7 @@ describe('L2 确定性烘焙规范', () => {
     expect(validateBlueprint(bp)).toMatchObject({ ok: true, blockingErrors: [], warnings: [] })
     const { l1StaticPrompt, roomViews } = bake(bp)
     expect(l1StaticPrompt).toContain('厨房（玻璃推拉门通）')
+    expect(l1StaticPrompt).toMatch(/^- 厨房（[^）]*，南玻璃门）/m)
     expect(roomViews.r_living!.from_op_main).toMatch(/^推开入户大门进入客厅，门开在靠左侧/)
     expect(roomViews.r_living!.from_op_main).toContain('通往厨房的玻璃推拉门')
     expect(roomViews.r_kitchen!.from_op_kitchen).toMatch(/^拉开玻璃推拉门进入厨房，门开在靠右侧/)

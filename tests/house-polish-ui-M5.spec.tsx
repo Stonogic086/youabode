@@ -2,8 +2,10 @@
 import { act, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { getFurniture } from '../src/house/catalog.ts'
 import { floodFillRooms } from '../src/house/flood-fill.ts'
 import { starterOneBedroom } from '../src/house/templates.ts'
+import type { Entity } from '../src/house/types.ts'
 import * as floorplanRenderer from '../src/house-web/canvas/floorplan-renderer.ts'
 import { buildFloorplanRooms, renderFloorplan } from '../src/house-web/canvas/floorplan-renderer.ts'
 import { drawFurnitureLabel, withFurnitureFrame } from '../src/house-web/canvas/furniture/types.ts'
@@ -18,6 +20,7 @@ import { usePublishFlow } from '../src/house-web/views/PublishPreviewModal.tsx'
 import { blueprintBootstrap } from '../src/house/core-blueprints.ts'
 import { newHouseData } from '../src/house/storage.ts'
 import { publishBlueprint } from '../src/house/core-blueprints.ts'
+import { fixture, floorItem, rectangle, room } from './house-baker-l2-M1.fixtures.ts'
 
 function mount(ui: ReactNode) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -149,6 +152,37 @@ it('adapts drawFurnitureLabel for tall narrow boxes while keeping wide/short lab
   }, () => {})
   expect(framed.fills.map(f => f.text)).toEqual(['挂', '墙', '电', '视'])
   expect(framed.fills.every(f => f.x === 25)).toBe(true)
+})
+
+it.each([false, true])('画布保留组名与独立表面物件标签，吸收的配件不重复标注（选中：%s）', selected => {
+  vi.stubGlobal('Path2D', class { rect() {} })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  const seed = room('r_main', '起居室', 0, 0), cells = rectangle(16, 14)
+  const surface = (id: string, catalogId: string, parentId: string, localX = 0): Entity => ({
+    id, catalogId, parentId, localX, localY: 0, rotation: 0, name: getFurniture(catalogId)!.defaultName,
+  })
+  const { floors: [floor] } = fixture([{ seed, cells }], [], [
+    floorItem('counter_a', 'kitchen_counter', seed.id, 2, 3), floorItem('counter_b', 'kitchen_counter', seed.id, 4, 3),
+    floorItem('desk', 'desk_wood', seed.id, 4, 6), floorItem('chair', 'chair_desk', seed.id, 4, 7),
+    floorItem('solo_desk', 'desk_wood', seed.id, 9, 6),
+    surface('stove', 'gas_stove', 'counter_a'), surface('coffee', 'coffee_machine', 'counter_b'),
+    surface('laptop', 'laptop', 'desk'), surface('vase', 'vase_flower', 'desk', 1),
+    { ...surface('solo_laptop', 'laptop', 'solo_desk'), name: '备用笔记本电脑' },
+    surface('lamp', 'table_lamp', 'solo_desk', 1),
+  ])
+  const { ctx, fills } = mockCanvasCtx()
+  renderFloorplan(ctx, {
+    mode: 'edit', tokens: LIGHT_PAPER_TOKENS, floor, rooms: buildFloorplanRooms(floor, { [seed.id]: cells }),
+    viewport: { scale: 36, offset: { x: 20, y: 20 } }, width: 640, height: 560, cornerMarks: false,
+    selectedIds: selected ? new Set(['stove', 'laptop']) : undefined,
+  })
+
+  const labels = fills.map(f => f.text)
+  expect(labels).not.toContain('煤气灶')
+  expect(labels).not.toContain('笔记本电脑')
+  expect(labels).toEqual(expect.arrayContaining([
+    '带煤气灶的成组橱柜台面', '带笔记本电脑、办公椅的书桌', '胶囊咖啡机', '带花花瓶', '台灯', '备用笔记本电脑',
+  ]))
 })
 
 it('keeps top-right 1m square in l3-export and renders inset-aware compact corner marks in live/edit', () => {

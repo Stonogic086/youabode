@@ -162,6 +162,31 @@ describe('L2 确定性烘焙深区与家具近景', () => {
     } finally { delete sofa.modularGroup; delete single.modularGroup }
   })
 
+  it('桌面书籍、相同距离的附着小件计数，房间视角保留墙角修饰', () => {
+    const table = floorItem('table', 'coffee_table', 'r_main', 1, 0)
+    const books = [0, 1, 2].map((localX): Entity => ({
+      id: `book_${localX}`, catalogId: 'books', name: '书', parentId: table.id, localX, localY: 0, rotation: 0,
+    }))
+    const plants = [[0, 0], [0, 1], [3, 2], [4, 2], [6, 0], [7, 0]].map(([x, y], i) =>
+      floorItem(`plant_${i}`, 'pot_plant', 'r_main', x!, y!))
+    const bp = fixture([{ seed: room('r_main', '客厅', 5, 5), cells: rectangle(12, 10) }],
+      [main('h', 5, 10)], [table, ...books, ...plants.slice(2, 4)])
+    expect(bake(bp).furnitureViews.table).toContain('上面放着3本书，旁紧挨着2盆盆栽')
+    bp.floors[0].entities = [table, ...books, ...plants]
+    const { furnitureViews, roomViews } = bake(bp)
+    expect(furnitureViews.table).toContain('上面放着3本书，旁紧挨着4盆盆栽，一旁有2盆盆栽')
+    expect(roomViews.r_main!.from_op_main).toContain('旁紧挨着墙角的2盆盆栽、2盆盆栽，一旁有2盆盆栽，上面放着3本书')
+  })
+
+  it('家具前方按方位及距离档合并普通窗', () => {
+    const living = [{ seed: room('r_main', '客厅', 2, 5), cells: rectangle(14, 10) }]
+    const windows = [3, 5, 7].map((x, i) => opening(`win_${i}`, 'window', 'h', x, 0, 2))
+    const view = (y: number) => bake(fixture(living, [main('h', 2, 10), ...windows],
+      [floorItem('bed', 'bed_single', 'r_main', 4, y)])).furnitureViews.bed
+    expect(view(3)).toContain('前方对着3扇窗')
+    expect(view(1)).toContain('前方正对着2扇窗，再往前是窗')
+  })
+
   it('T-16 挂墙电视显著度与前方扇区近+远两层、权重过滤及上限控制', () => {
     expect(HOUSE_CATALOG.furniture.wall_tv?.salience).toBe(70)
     expect(HOUSE_CATALOG.furniture.tv_stand?.salience).toBe(70)
@@ -182,6 +207,9 @@ describe('L2 确定性烘焙深区与家具近景', () => {
     const wallTv = wallMount('tv', 'wall_tv', 4, 0)
     expect(bake(living([sofa, coffee, tvStand, wallTv])).furnitureViews.sofa).toContain('前方紧挨着茶几，再往前是电视柜和挂墙电视')
     expect(bake(living([sofa, coffee, tvStand])).furnitureViews.sofa).toContain('前方紧挨着茶几，再往前是电视柜')
+    const screens = [wallMount('tv_left', 'wall_tv', 2, 0), wallMount('tv_right', 'wall_tv', 6, 0)]
+    expect(bake(living([sofa, coffee, ...screens])).furnitureViews.sofa).toMatch(/前方紧挨着茶几，再往前是2台挂墙电视[，。]/)
+    expect(bake(living([sofa, ...screens])).furnitureViews.sofa).toMatch(/前方不远处是2台挂墙电视[，。]/)
     // Without coffee table: bins[0] (>1, non-window) merges up to 1 non-window far target (>50), ignoring front window.
     expect(bake(living([sofa, tvStand, wallTv], [], [opening('win', 'window', 'h', 0, 0, 2)])).furnitureViews.sofa)
       .toContain('前方不远处是电视柜和挂墙电视')

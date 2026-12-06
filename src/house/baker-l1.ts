@@ -13,8 +13,9 @@ const BUDGET = 5
 const COMPACT_CODE_POINT_BUDGET = 530
 const compactTypes = { hallway: '走廊', storage: '储藏室', guest_room: '客房', bathroom: '客卫', other: '其他' } as const
 
-type Daylight = { faces: Map<Direction, 'window' | 'floor_window' | 'railing'>; ratio: number; units: number[] }
-function daylight(scene: Scene, room: Room, indoorCells: ReadonlySet<number>): Daylight {
+const daylightPriority = { railing: 0, open_arch: 1, window: 2, floor_window: 3 } as const
+type Daylight = { faces: Map<Direction, keyof typeof daylightPriority>; ratio: number; units: number[] }
+function directDaylight(scene: Scene, room: Room, indoorCells: ReadonlySet<number>) {
   const units: number[] = [], faces: Daylight['faces'] = new Map()
   let outside = 0
   for (const key of room.edgeKeys) {
@@ -22,14 +23,41 @@ function daylight(scene: Scene, room: Room, indoorCells: ReadonlySet<number>): D
     if (indoorCells.has(a === cell ? b : a)) continue
     outside++
     const edge = scene.edges.get(key)!, opening = scene.openings.get(key)
-    const kind = opening && (opening.kind === 'window' || opening.kind === 'floor_window') ? opening.kind :
+    const kind = opening && (opening.kind === 'window' || opening.kind === 'floor_window' || opening.kind === 'open_arch') ? opening.kind :
       edge.kind === 'railing' && !opening ? edge.kind : null
     if (!kind) continue
     const direction = OPPOSITE[edgeFacing(key, cell)]
-    if (!faces.has(direction) || kind === 'floor_window' || (kind === 'window' && faces.get(direction) === 'railing')) faces.set(direction, kind)
+    const previous = faces.get(direction)
+    if (!previous || daylightPriority[kind] > daylightPriority[previous]) faces.set(direction, kind)
     units.push(key)
   }
-  return { faces, ratio: outside ? units.length / outside : 0, units }
+  return { faces, outside, units }
+}
+
+function roomDaylight(scene: Scene, indoorCells: ReadonlySet<number>) {
+  const direct = new Map(scene.rooms.map(room => [room.id, directDaylight(scene, room, indoorCells)]))
+  const cellToRoomId = new Map(Array.from(scene.cells, ([cell, room]) => [cell, room.id] as const))
+  const illumination = new Map<string, Daylight>()
+  for (const room of scene.rooms) {
+    const light = direct.get(room.id)!
+    const faces = new Map(light.faces), units = [...light.units]
+    let borrowed = 0
+    for (const key of room.edgeKeys) {
+      if (scene.openings.get(key)?.kind !== 'open_arch') continue
+      const [a, b] = edgeSides(key), cell = room.cellSet.has(a) ? a : b, other = a === cell ? b : a
+      if (!indoorCells.has(other)) continue
+      const neighborId = cellToRoomId.get(other)
+      if (!neighborId || neighborId === room.id || !direct.get(neighborId)!.faces.size) continue
+      const direction = OPPOSITE[edgeFacing(key, cell)]
+      if (faces.has(direction)) continue
+      faces.set(direction, 'open_arch')
+      units.push(key)
+      borrowed++
+    }
+    const total = light.outside + borrowed
+    illumination.set(room.id, { faces, ratio: total ? units.length / total : 0, units })
+  }
+  return { direct, illumination }
 }
 
 function lightLabel(light: Daylight): string {
@@ -40,7 +68,8 @@ function lightLabel(light: Daylight): string {
   }
   return directions.flatMap(d => {
     const kind = faces.get(d)
-    return !kind ? [] : [`${compass[d]}${kind === 'floor_window' ? '侧落地窗' : kind === 'railing' ? '侧栏杆采光' : '窗'}`]
+    return !kind ? [] : [`${compass[d]}${kind === 'floor_window' ? '侧落地窗' : kind === 'railing' ? '侧栏杆采光' :
+      kind === 'open_arch' ? '玻璃门' : '窗'}`]
   }).join('、')
 }
 
@@ -113,7 +142,7 @@ export function bakeL1(_houseName: string, scene: Scene, walk: Walkable, items: 
   indoorCells: ReadonlySet<number>): string {
   const hub = walk.main.roomId, depths = searchTopology(walk, hub, false), compact = scene.rooms.length > 10
   const list = [scene.roomById.get(hub)!, ...scene.rooms.filter(room => room.id !== hub)]
-  const illumination = new Map(list.map(room => [room.id, daylight(scene, room, indoorCells)]))
+  const { direct, illumination } = roomDaylight(scene, indoorCells)
   const visible = new Set<string>(), folded = new Map<string, number>(), highlights: Feature[] = []
   const lines: string[] = []
   for (const room of list) {
@@ -133,8 +162,9 @@ export function bakeL1(_houseName: string, scene: Scene, walk: Walkable, items: 
     const budget = compact ? Math.min(BUDGET, Math.max(1, Math.floor(28 / scene.rooms.length))) : BUDGET
     const listing = anchors.length ? `：${compact ? '' : '主要摆有'}${anchors.slice(0, budget).map(item => item.display).join('、')}${anchors.length > budget ? '等' : ''}。` : '。'
     lines.push(`- ${room.name}（${area < 6 ? '紧凑' : area <= 14 ? '适中' : '宽敞'}${wall}，${lightLabel(light)}）${listing}`)
-    const breeze = [...light.faces.keys()].some(facing => list.some(other => illumination.get(other.id)!.faces.has(OPPOSITE[facing]) &&
-      matrix[room.id]![other.id]!.reachable))
+    // An interior opening used for borrowed light adds no exterior ventilation face.
+    const breeze = [...direct.get(room.id)!.faces.keys()].some(facing =>
+      list.some(other => direct.get(other.id)!.faces.has(OPPOSITE[facing]) && matrix[room.id]![other.id]!.reachable))
     const density = pieces.reduce((sum, item) => sum + (item.placement === 'floor' ? item.keys.length : 0), 0) / room.cells.length
     const depth = room.id === hub ? 0 : depths.get(room.id)?.steps ?? Infinity
     const transit = walk.adjacent.get(room.id)!.flatMap(link => {

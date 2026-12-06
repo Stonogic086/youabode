@@ -33,7 +33,7 @@ const menuBox: CSSProperties = {
 }
 const menuBtn: CSSProperties = { justifyContent: 'flex-start', width: '100%', borderRadius: 'var(--radius-sm)' }
 const snapPill: CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2,
+  display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2, flexShrink: 0, whiteSpace: 'nowrap',
   borderRadius: 'var(--radius-pill)', background: 'var(--paper-sunken)',
 }
 
@@ -190,11 +190,11 @@ export function EditTopBar({
 
   return (
     <>
-      <header className="hw-topbar">
+      <header className="hw-topbar hw-topbar--edit">
         <div className="hw-topbar__left" style={row}>
           <Button size="sm" variant="secondary" onClick={onExitClick}>← 返回实况</Button>
           <input
-            className="hw-input" aria-label="房屋名称" value={state.draft.meta.houseName} style={{ width: 128 }}
+            className="hw-input hw-edit-house-name" aria-label="房屋名称" value={state.draft.meta.houseName}
             onChange={e => {
               const houseName = Array.from(e.target.value).slice(0, HOUSE_TEXT_LIMITS.houseName).join('')
               dispatch({ type: 'edit', blueprint: { ...state.draft, meta: { ...state.draft.meta, houseName } } })
@@ -208,7 +208,7 @@ export function EditTopBar({
           <Button size="sm" variant="ghost" aria-label="重做" title="重做 (Ctrl+Shift+Z)" disabled={!state.redo.length} onClick={() => dispatch({ type: 'redo' })}>↷</Button>
           <span className="hw-tool-island__sep" aria-hidden />
           <div style={snapPill} title={shiftHeld ? 'Shift 已按下：临时 0.5m' : '网格吸附（Shift 临时 0.5m）'}>
-            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-muted)', paddingInline: 6 }}>吸附</span>
+            <span className="hw-snap-label" style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-muted)', paddingInline: 6, whiteSpace: 'nowrap', flexShrink: 0 }}>吸附</span>
             {([DEFAULT_WALL_SNAP, FINE_WALL_SNAP] as const).map(val => (
               <button key={val} type="button" className="hw-tab" aria-selected={snap === val}
                 style={{ height: 22, paddingInline: 8, fontSize: 'var(--text-xs)' }}

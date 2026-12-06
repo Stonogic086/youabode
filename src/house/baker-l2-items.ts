@@ -13,6 +13,8 @@ export interface Feature {
   id: string
   kind: 'door' | 'open_arch' | 'main_entrance' | 'window' | 'floor_window' | 'virtual_divider' | 'blocked_divider' | 'outside' | 'inner'
   name: string
+  measureWord?: string
+  noun?: string
   units: number[]
   center: Point
   weight: number
@@ -48,7 +50,8 @@ export function roomFeatures(scene: Scene, room: Room, walk: Walkable): Feature[
     const name = internal ? opening.kind === 'door' ? '一扇隔断门' : opening.kind === 'open_arch' ? '一扇隔断玻璃推拉门' : '一扇内窗' :
       window || opening.kind === 'main_entrance' ? HOUSE_CATALOG.openings[opening.kind].label :
       target ? `通往${target}的${opening.kind === 'door' ? '门' : '玻璃推拉门'}` : '一扇外门'
-    features.push({ id: opening.id, kind, name, units, center: unitsCenter(units), weight: window ? 70 : ENTRY_WEIGHT,
+    features.push({ id: opening.id, kind, name, measureWord: '扇', noun: name.replace(/^一扇/, ''),
+      units, center: unitsCenter(units), weight: window ? 70 : ENTRY_WEIGHT,
       ...(target && { target }) })
   }
   for (const link of walk.adjacent.get(room.id)!) {
@@ -232,14 +235,36 @@ export function assignThings(room: Room, topology: Topology, features: Feature[]
 }
 export type Things = ReturnType<typeof assignThings>
 
-export function attachmentPhrases(item: Item, show: (child: Item) => boolean, name: (child: Item) => string): string[] {
+export function countByKey<T>(values: readonly T[], keyOf: (value: T) => string | undefined) {
+  const ordered: { value: T; count: number }[] = [], groups = new Map<string, { value: T; count: number }>()
+  for (const value of values) {
+    const key = keyOf(value), group = key === undefined ? undefined : groups.get(key)
+    if (group) group.count++
+    else {
+      const first = { value, count: 1 }
+      ordered.push(first)
+      if (key !== undefined) groups.set(key, first)
+    }
+  }
+  return ordered
+}
+
+export function countItemNames(items: Item[], name: (item: Item) => string, prefix = (_item: Item) => ''): string {
+  return countByKey(items, item => item.placement === 'floor' && !item.attachment ? undefined :
+    JSON.stringify([prefix(item), item.name, item.measureWord ?? '个']))
+    .map(({ value, count }) => count === 1 ? name(value) : `${prefix(value)}${count}${value.measureWord ?? '个'}${value.name}`)
+    .join('、')
+}
+
+export function attachmentPhrases(item: Item, show: (child: Item) => boolean, name: (child: Item) => string,
+  prefix?: (child: Item) => string): string[] {
   const distance = (child: Item) => child.attachment!.distance
   const parts = [
     ['旁紧挨着', item.small.filter(child => distance(child) <= .5 && show(child))],
     ['一旁有', item.small.filter(child => distance(child) > .5 && show(child))],
-    ['上面放着', item.surface],
+    ['上面放着', item.surface.filter(child => !child.absorbedByModularGroup)],
   ] as const
-  return parts.flatMap(([verb, children]) => children.length ? [`${verb}${children.map(name).join('、')}`] : [])
+  return parts.flatMap(([verb, children]) => children.length ? [`${verb}${countItemNames(children, name, prefix)}`] : [])
 }
 
 export function interiorSample(wall: WallNode, source: Point): { box: Box; point: Point }[] {

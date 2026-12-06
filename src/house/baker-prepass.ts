@@ -7,7 +7,7 @@ import {
   shapeDistance, type Box, type Direction, type Point,
 } from './baker-grid.js'
 import { compareMemberOrder as cmpItem, formatModularGroupNames, resolveModularClusters } from './modular-groups.js'
-import { indexModularSurfaces } from './modular-names.js'
+import { indexModularSurfaces, isModularSurfaceAccessory } from './modular-names.js'
 import type { Scene } from './baker-scene.js'
 import { ENTRY_WEIGHT, type Entry, type Walkable } from './baker-walkable.js'
 
@@ -36,6 +36,7 @@ export interface Item {
   wallUnits?: number[]
   wallFacing?: Direction
   attachment?: { id: string; distance: number; entry: boolean }
+  absorbedByModularGroup?: boolean
   small: Item[]
   surface: Item[]
 }
@@ -53,9 +54,9 @@ function individual(entity: Entity, roomId: string, parent?: Item): Item {
   const sort = parent ? [...parent.sort, entity.localY!, entity.localX!] : [box.top, box.left]
   return { id: entity.id, catalogId: entity.catalogId, roomId, name, display: name, baseName: name, placement: catalog.placement,
     keys, box, center: boxCenter(box), sort, rotation: entity.rotation, viewFacing: effectiveViewFacing(entity),
-    salience: effectiveSalience(entity), tags: effectiveTags(entity), small: [], surface: [],
+    salience: effectiveSalience(entity), tags: effectiveTags(entity), measureWord: catalog.measureWord ?? '个', small: [], surface: [],
     ...(parent && { parentId: parent.id }), ...(catalog.modularGroup && { modularGroup: catalog.modularGroup,
-       modularRole: getModularRole(entity.catalogId), measureWord: catalog.measureWord ?? '个' }),
+       modularRole: getModularRole(entity.catalogId) }),
     ...(wallUnits && { wallUnits, wallFacing: entity.mountedEdge!.facing }) }
 }
 
@@ -102,6 +103,7 @@ export function mergeModularGroups(items: Item[], reserved = new Set(items.map(i
 
 export function buildItems(floorEntities: Entity[], scene: Scene) {
   const eligible = floorEntities.filter(entity => !entity.hidden && getFurniture(entity.catalogId))
+  const entityById = new Map(eligible.map(entity => [entity.id, entity]))
   const items = eligible.filter(entity => getFurniture(entity.catalogId)!.placement !== 'surface' && scene.roomById.has(entity.parentId))
     .map(entity => individual(entity, entity.parentId))
   const occupied = new Set(items.filter(item => item.placement === 'floor').flatMap(item => item.keys))
@@ -118,6 +120,7 @@ export function buildItems(floorEntities: Entity[], scene: Scene) {
     const parent = merged.get(entity.parentId) ?? originalParent
     const child = individual(entity, parent.roomId, originalParent)
     child.parentId = parent.id
+    if (merged.has(entity.parentId) && isModularSurfaceAccessory(entity, entityById.get(entity.parentId))) child.absorbedByModularGroup = true
     parent.surface.push(child)
     visible.get(parent.roomId)!.push(child)
   }

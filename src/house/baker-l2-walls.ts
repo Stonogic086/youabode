@@ -2,7 +2,7 @@ import { HOUSE_CATALOG } from './catalog.js'
 import { compareId, dot, edgeSides, LEFT, minus, OPPOSITE, RIGHT, VECTOR, type Direction, type Point } from './baker-grid.js'
 import { angle, type Zone } from './baker-l2-visibility.js'
 import type { Topology } from './baker-l2-topology.js'
-import { attachmentPhrases, isWindow, parenthetical, type Thing, type Things } from './baker-l2-items.js'
+import { attachmentPhrases, countByKey, countItemNames, isWindow, parenthetical, type Thing, type Things } from './baker-l2-items.js'
 import type { Item } from './baker-prepass.js'
 import type { Room, Scene } from './baker-scene.js'
 import type { Entry, Walkable } from './baker-walkable.js'
@@ -16,31 +16,70 @@ export function deviation(p: Point, a: Point, b: Point): number {
 
 export const orderLocal = (zone: Zone, axis: Direction, sign = 1) => (a: Thing, b: Thing) =>
   sign * dot(minus(a.center, b.center), VECTOR[axis]) || b.weight - a.weight || compareId(a.id, b.id)
-const positionName = (item: Item, things: Things) => `${things.byId.get(item.id)?.corner ? '墙角的' : ''}${item.display}`
+const cornerPrefix = (corner?: boolean) => corner ? '墙角的' : ''
 
 function itemName(thing: Thing, things: Things): string {
   const item = thing.item!
-  return positionName(item, things) + parenthetical(attachmentPhrases(item,
-    child => things.byId.get(child.id)?.zone === thing.zone, child => positionName(child, things)))
+  const prefix = (child: Item) => cornerPrefix(things.byId.get(child.id)?.corner)
+  return cornerPrefix(thing.corner) + item.display + parenthetical(attachmentPhrases(item,
+    child => things.byId.get(child.id)?.zone === thing.zone, child => prefix(child) + child.display, prefix))
 }
+
+const nearPhrase = (near?: Item[]) => parenthetical(near?.length ? [`旁有${countItemNames(near, item => item.display)}`] : [])
 
 function featureName(thing: Thing): string {
-  return thing.feature!.name + parenthetical(thing.near?.length ? [`旁有${thing.near.map(item => item.display).join('、')}`] : [])
+  return thing.feature!.name + nearPhrase(thing.near)
 }
 
-export function words(thing: Thing, things: Things, island = false): [string, string] {
-  if (thing.item) return [thing.item.placement === 'wall' ? '挂着' : island ? '摆着' : '靠着', itemName(thing, things)]
-  if (isWindow(thing.feature!)) return ['开着一扇', featureName(thing)]
+function words(thing: Thing, things: Things, island: boolean, scene?: Scene): [string, string] {
+  if (thing.item) {
+    const label = itemName(thing, things)
+    if (thing.item.placement === 'wall') return ['挂着', label]
+    if (thing.outer && scene) {
+      const kind = scene.edges.get(thing.outer.key)?.kind
+      if (kind === 'railing') return ['靠栏杆摆着', label]
+      if (kind === 'glass_partition') return ['靠玻璃隔断摆着', label]
+      if (kind === 'virtual_divider') return ['靠交界处摆着', label]
+    }
+    return [island ? '摆着' : '靠着', label]
+  }
+  if (isWindow(thing.feature!)) return ['开着', `一扇${featureName(thing)}`]
   return [thing.feature!.kind === 'inner' ? '开着' : '', featureName(thing)]
 }
 
-export function joinWords(sequence: Array<[string, string]>): string {
+function joinWords(sequence: Array<[string, string]>): string {
   let previous: string | undefined
   return sequence.map(([verb, label]) => {
     const piece = previous === undefined ? verb + label : verb && verb === previous ? `、${label}` : `，${verb}${label}`
     previous = verb
     return piece
   }).join('')
+}
+
+export function renderThings(list: Thing[], things: Things, { island = false, scene, fused }: {
+  island?: boolean; scene?: Scene; fused?: ReadonlyMap<Thing, Thing[]>
+} = {}): string {
+  const sequence = list.map(thing => {
+    const fusion = fused?.get(thing), { feature, item } = thing
+    if (fusion) {
+      const name = feature!.name
+      return { verb: '', label: `开着一扇${featureName(thing)}，${name}前靠着${fusion.map(child => itemName(child, things)).join('、')}` }
+    }
+    const [verb, label] = words(thing, things, island, scene)
+    if (feature?.measureWord && feature.noun && !thing.near?.length) {
+      const { kind, noun, measureWord } = feature
+      return { verb, label, key: JSON.stringify(['opening', verb, kind, noun, measureWord]), noun, measureWord }
+    }
+    if (item && (item.placement === 'wall' || item.placement === 'floor' && item.attachment &&
+        !item.small.length && !item.surface.some(child => !child.absorbedByModularGroup))) {
+      const prefix = cornerPrefix(thing.corner), noun = item.name, measureWord = item.measureWord ?? '个'
+      return { verb, label, key: JSON.stringify(['item', verb, prefix, noun, measureWord]), prefix, noun, measureWord }
+    }
+    return { verb, label }
+  })
+  return joinWords(countByKey(sequence, value => value.key).map(({ value, count }) => [
+    value.verb, count === 1 ? value.label : `${value.prefix ?? ''}${count}${value.measureWord}${value.noun}`,
+  ]))
 }
 
 function windowFusion(list: Thing[], things: Things, scene: Scene): string {
@@ -66,18 +105,7 @@ function windowFusion(list: Thing[], things: Things, scene: Scene): string {
       break
     }
   }
-  return joinWords(list.filter(item => !hidden.has(item)).map(item => {
-    const group = fused.get(item)
-    if (!group) {
-      const [verb, label] = words(item, things)
-      if (!item.item || item.item.placement === 'wall') return [verb, label]
-      const key = item.outer!.key, kind = scene.edges.get(key)?.kind
-      return kind === 'railing' ? ['靠栏杆摆着', label] : kind === 'glass_partition' ? ['靠玻璃隔断摆着', label] :
-        kind === 'virtual_divider' ? ['靠交界处摆着', label] : [verb, label]
-    }
-    const name = item.feature!.name
-    return ['', `开着一扇${name}，${name}前靠着${group.map(child => itemName(child, things)).join('、')}`]
-  }))
+  return renderThings(list.filter(item => !hidden.has(item)), things, { scene, fused })
 }
 
 export function orthogonalWalls(scene: Scene, room: Room, walk: Walkable, topology: Topology, things: Things,
@@ -107,7 +135,7 @@ export function orthogonalWalls(scene: Scene, room: Room, walk: Walkable, topolo
         const opening = list.find(thing => thing.feature?.id === link.id)
         list = list.filter(thing => thing !== opening)
         if (entry?.id !== link.id || list.length) result.push(`${direction}与${neighbor.name}开放式相连` +
-          parenthetical(opening?.near?.length ? [`旁有${opening.near.map(child => child.display).join('、')}`] : []) +
+          nearPhrase(opening?.near) +
           (list.length ? `，${windowFusion(list, things, scene)}` : ''))
         continue
       }

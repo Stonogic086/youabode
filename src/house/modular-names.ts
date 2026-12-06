@@ -28,15 +28,21 @@ export function compareMemberOrder(a: Ordered, b: Ordered) {
   return a.sort.length - b.sort.length || compareId(a.id, b.id)
 }
 
+export function isModularSurfaceAccessory(entity: Entity, host: Entity | undefined): boolean {
+  const entry = getFurniture(entity.catalogId)
+  const hostEntry = host ? getFurniture(host.catalogId) : undefined
+  return !entity.hidden && entry?.placement === 'surface' && !!entry.modularGroup
+    && getModularRole(entity.catalogId) === 'accessory' && !!host && !host.hidden
+    && hostEntry?.placement === 'floor' && hostEntry.modularGroup === entry.modularGroup
+    && getModularRole(host.catalogId) === 'primary'
+}
+
 export function indexModularSurfaces(entities: readonly Entity[], clean = (s: string) => s) {
   const byId = new Map(entities.map(e => [e.id, e]))
   const parents = new Map<string, NamedPart[]>()
-  for (const e of entities.filter(e => !e.hidden && getFurniture(e.catalogId)?.placement === 'surface')
+  for (const e of entities.filter(e => isModularSurfaceAccessory(e, byId.get(e.parentId)))
     .sort((a, b) => (a.localY ?? 0) - (b.localY ?? 0) || (a.localX ?? 0) - (b.localX ?? 0) || compareId(a.id, b.id))) {
     const entry = getFurniture(e.catalogId)!
-    const host = byId.get(e.parentId), hostEntry = host && !host.hidden ? getFurniture(host.catalogId) : undefined
-    if (!entry.modularGroup || getModularRole(e.catalogId) !== 'accessory' || hostEntry?.placement !== 'floor'
-        || hostEntry.modularGroup !== entry.modularGroup || getModularRole(host!.catalogId) !== 'primary') continue
     const parts = parents.get(e.parentId) ?? []
     parts.push({ name: clean(effectiveEntityName(e)) || entry.defaultName, measureWord: entry.measureWord ?? '个' })
     parents.set(e.parentId, parts)

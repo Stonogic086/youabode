@@ -31,6 +31,7 @@
   font-weight: 600; letter-spacing: 0.02em;
 }
 .hw-topbar__right { justify-self: end; display: flex; gap: var(--space-2); }
+.hw-input.hw-edit-house-name { width: 128px; }
 .hw-online-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--status-ok); box-shadow: 0 0 0 3px var(--status-ok-bg); }
 .hw-online-dot--off { background: var(--ink-muted); box-shadow: 0 0 0 3px var(--neutral-bg); }
 
@@ -55,7 +56,7 @@
   display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
 }
 .hw-tool-island { display: flex; align-items: center; gap: var(--space-1); padding: 6px; border-radius: var(--radius-lg); }
-.hw-tool-island__sep { width: 1px; height: 20px; margin: 0 var(--space-1); background: var(--hairline); }
+.hw-tool-island__sep { width: 1px; height: 20px; margin: 0 var(--space-1); background: var(--hairline); flex-shrink: 0; }
 .hw-tool {
   display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   min-width: 52px; height: 44px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
@@ -159,6 +160,7 @@
 .hw-btn--ghost:hover:not(:disabled) { background: var(--hover-tint); color: var(--ink-primary); }
 .hw-btn--danger { background: var(--status-danger-bg); color: var(--status-danger); }
 .hw-btn--danger:hover:not(:disabled) { border-color: var(--status-danger); }
+.hw-btn, .hw-tab, .hw-chip, .hw-tool, .hw-topbar__center { white-space: nowrap; flex-shrink: 0; }
 
 /* ── Modal & toast ───────────────────────────────────────── */
 .hw-modal-backdrop {
@@ -207,6 +209,19 @@
 .hw-schedule-band { grid-column: 1 / -1; display: flex; height: 28px; border-radius: var(--radius-pill); overflow: hidden; border: 1px solid var(--glass-border); }
 .hw-schedule-list { display: flex; flex-direction: column; gap: var(--space-2); overflow-y: auto; }
 .hw-schedule-editor { border-radius: var(--radius-lg); padding: var(--space-4); overflow-y: auto; }
+
+@media (max-width: 1160px) {
+  .hw-topbar--edit { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+}
+@media (max-width: 980px) {
+  .hw-topbar--edit .hw-edit-house-name { width: 96px; }
+  .hw-topbar--edit .hw-snap-label { display: none; }
+  .hw-topbar--edit .hw-btn--sm { padding: 0 var(--space-2); }
+}
+@media (max-width: 860px) {
+  .hw-topbar--edit { flex-wrap: wrap; row-gap: var(--space-2); }
+  .hw-topbar--edit .hw-topbar__center { order: 3; margin-inline: auto; }
+}
 
 /* ── Mobile ──────────────────────────────────────────────── */
 @media (max-width: 767px) {

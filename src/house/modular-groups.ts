@@ -1,7 +1,7 @@
 import { avg, boxCenter, boxOf } from './baker-grid.js'
 import { effectiveEntityName, effectiveSalience, getFurniture, getModularRole } from './catalog.js'
 import { cellKey, edgeBetween, entityWorldCells, neighbors4, unitEdgeKey, unitEdges } from './geometry.js'
-import { compareMemberOrder, formatModularGroupNames, indexModularSurfaces, type ModularMemberInput } from './modular-names.js'
+import { compareMemberOrder, formatModularGroupNames, indexModularSurfaces, isModularSurfaceAccessory, type ModularMemberInput } from './modular-names.js'
 import type { Entity, Floor, UnitEdge } from './types.js'
 
 export { compareMemberOrder, formatModularGroupNames, type ModularMemberInput } from './modular-names.js'
@@ -70,6 +70,16 @@ export function resolveFloorModularGroups(floor: Floor, roomByCell: ReadonlyMap<
   })
   const blocked = new Set(floor.edges.flatMap(edge => unitEdges(edge).map(unitEdgeKey)))
   const groups = resolveModularClusters(inputs, blocked).map(cluster => ({ ...computeClusterLabelAnchor(cluster),
-    memberIds: cluster.members.map(m => m.id), links: cluster.links, canvasLabel: formatModularGroupNames(cluster.members, cluster.links).canvasLabel }))
-  return { groups, groupByEntityId: new Map(groups.flatMap(g => g.memberIds.map(id => [id, g] as const))) }
+    memberIds: cluster.members.map(m => m.id), links: cluster.links, canvasLabel: formatModularGroupNames(cluster.members, cluster.links).canvasLabel,
+    absorbedSurfaceIds: [] as string[] }))
+  const groupByEntityId = new Map(groups.flatMap(g => g.memberIds.map(id => [id, g] as const)))
+  const byId = new Map(entities.map(e => [e.id, e]))
+  const absorbedSurfaceIds = new Set<string>()
+  for (const e of entities) {
+    const group = groupByEntityId.get(e.parentId)
+    if (!group || !isModularSurfaceAccessory(e, byId.get(e.parentId))) continue
+    group.absorbedSurfaceIds.push(e.id)
+    absorbedSurfaceIds.add(e.id)
+  }
+  return { groups, groupByEntityId, absorbedSurfaceIds }
 }
