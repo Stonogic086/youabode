@@ -9,8 +9,9 @@ import { validateOpeningPlacement, validateWallPlacement } from '../../house/val
 import { allocateFloorId, retainFloorIds } from './editor-ids.ts'
 
 export type WallSnap = 0.5 | 1
-export const DEFAULT_WALL_SNAP = HOUSE_MAJOR_GRID_METERS
-export const FINE_WALL_SNAP = HOUSE_GRID_SIZE_METERS
+export const COARSE_WALL_SNAP: WallSnap = HOUSE_MAJOR_GRID_METERS
+export const FINE_WALL_SNAP: WallSnap = HOUSE_GRID_SIZE_METERS
+export const DEFAULT_WALL_SNAP: WallSnap = FINE_WALL_SNAP
 
 export function snapGrid(value: number, snap: WallSnap): number {
   const step = snap / HOUSE_GRID_SIZE_METERS
@@ -99,7 +100,7 @@ function canonicalize(floor: Floor): Floor {
   return { ...numbered, edges, roomSeeds }
 }
 
-function boundsWithinCanvas(edges: Edge[]): boolean {
+export function boundsWithinCanvas(edges: Edge[]): boolean {
   const bounds = segmentBounds(edges)
   return !bounds || (bounds.maxX - bounds.minX <= HOUSE_MAX_GRIDS && bounds.maxY - bounds.minY <= HOUSE_MAX_GRIDS)
 }
@@ -166,20 +167,21 @@ export function changeWallKind(floor: Floor, edgeId: string, kind: EdgeKind): { 
     }
   }
   const next = canonicalize({ ...floor, edges: floor.edges.map(item => item === edge ? { ...item, kind } : item) })
-  const { openings, entities } = previewEraseWalls(floor, [edgeId])
+  const migrated = boundsWithinCanvas(next.edges) ? migrateRoomSeeds(floor, next) : next
+  const { openings, entities } = previewEraseWalls({ ...migrated, edges: floor.edges }, [edgeId])
   const issues = [
-    ...openings.flatMap(opening => validateOpeningPlacement(next, opening)),
-    ...entities.flatMap(entity => validateWallPlacement(next, entity)),
+    ...openings.flatMap(opening => validateOpeningPlacement(migrated, opening)),
+    ...entities.flatMap(entity => validateWallPlacement(migrated, entity)),
   ]
   // A new virtual divider can conflict with a door on a different but adjacent wall segment.
   if (kind === 'virtual_divider') {
     for (const opening of floor.openings) {
       if (openings.includes(opening)) continue
       const existing = new Set(validateOpeningPlacement(floor, opening).map(issue => issue.code))
-      issues.push(...validateOpeningPlacement(next, opening).filter(issue => !existing.has(issue.code)))
+      issues.push(...validateOpeningPlacement(migrated, opening).filter(issue => !existing.has(issue.code)))
     }
   }
-  return issues.some(issue => issue.severity === 'blocking') ? { floor, issues } : { floor: next, issues }
+  return issues.some(issue => issue.severity === 'blocking') ? { floor, issues } : { floor: migrated, issues }
 }
 
 export function distanceToWall(point: Point, segment: Segment): number {

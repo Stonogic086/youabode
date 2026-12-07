@@ -1,6 +1,6 @@
 import { invalidShapeIssues, parseBlueprintShape } from './blueprint-shape.js'
 import { getFurniture, HOUSE_CATALOG } from './catalog.js'
-import { floodFillRooms, isStructuralHole } from './flood-fill.js'
+import { floodFillRooms } from './flood-fill.js'
 import type { FloodFillResult } from './flood-fill.js'
 import { adjacentCells, cellKey, entityWorldCells, getEntityBaseSize, segmentBounds, unitEdgeKey, unitEdges } from './geometry.js'
 import { HOUSE_TEXT_LIMITS, houseTextLength, sanitizePromptText } from './house-text.js'
@@ -58,8 +58,10 @@ function validateEdges(blueprint: Blueprint, topology: FloodFillResult): Validat
 function validateRooms(blueprint: Blueprint, topology: FloodFillResult): ValidationIssue[] {
   const issues: ValidationIssue[] = []
   const floor = blueprint.floors[0]
+  const holeSeedIds = new Set(floor.roomSeeds.filter(room => topology.structuralHoleByCell.has(cellKey(room.seedCell))).map(room => room.id))
   const names = new Set<string>()
   for (const room of floor.roomSeeds) {
+    if (topology.structuralHoleByCell.has(cellKey(room.seedCell))) continue
     const add = (code: string, message: string) => issues.push(issue(code, message, 'room', room.id, room.seedCell))
     if (!checkName(room.name, HOUSE_TEXT_LIMITS.roomName)) add('room_name_length', `房间名必须为 1–${HOUSE_TEXT_LIMITS.roomName} 字`)
     const name = sanitizePromptText(room.name)
@@ -71,8 +73,9 @@ function validateRooms(blueprint: Blueprint, topology: FloodFillResult): Validat
     if (!topology.regionByCell.has(cellKey(room.seedCell))) add('room_seed_outdoors', '房间种子必须在闭合室内区域内')
     if (room.wallOverrides && Object.keys(room.wallOverrides).length) add('wall_overrides_reserved', '单面墙覆盖在 v1 中必须为空')
   }
-  for (const region of topology.regions) {
-    if (!region.seed && !isStructuralHole(floor, topology, region)) {
+  for (const [index, region] of topology.regions.entries()) {
+    if (topology.structuralHoleByRegion.has(index)) continue
+    if (!region.seed) {
       issues.push(issue('missing_room_seed', '闭合房间缺少所属房间信息', 'room', null, region.cells[0]))
     }
     for (const room of region.seeds.slice(1)) {
@@ -81,7 +84,7 @@ function validateRooms(blueprint: Blueprint, topology: FloodFillResult): Validat
   }
   const layers = new Set<string>()
   for (const layer of floor.flooring) {
-    if (!topology.roomCells[layer.roomId] || layers.has(layer.roomId)) {
+    if ((!topology.roomCells[layer.roomId] && !holeSeedIds.has(layer.roomId)) || layers.has(layer.roomId)) {
       issues.push(issue('invalid_flooring_room', '铺装必须关联唯一的有效房间', 'room', layer.roomId))
     }
     layers.add(layer.roomId)

@@ -31,6 +31,12 @@ export interface CanvasThemeTokens {
   wallConcreteDot: string
   wallGoldHighlight: string
   wallBrickMortar: string
+  // Structural holes (pillar / lightwell)
+  pillarFill: string
+  pillarHatch: string
+  lightwellFill: string
+  lightwellGrid: string
+  structuralHoleLabel: string
   // Labels
   roomLabel: string
   roomSubLabel: string
@@ -111,6 +117,11 @@ export const LIGHT_PAPER_TOKENS: CanvasThemeTokens = {
   wallConcreteDot: 'rgba(87, 83, 78, 0.45)',
   wallGoldHighlight: '#fff4b8',
   wallBrickMortar: 'rgba(250, 247, 242, 0.85)',
+  pillarFill: '#e7e2da',
+  pillarHatch: 'rgba(87, 83, 78, 0.28)',
+  lightwellFill: 'rgba(224, 242, 254, 0.42)',
+  lightwellGrid: 'rgba(59, 130, 166, 0.36)',
+  structuralHoleLabel: '#78716c',
   roomLabel: '#57534e',
   roomSubLabel: '#78716c',
   labelHalo: 'rgba(250, 247, 242, 0.92)',
@@ -177,6 +188,11 @@ export const DARK_BLUEPRINT_TOKENS: CanvasThemeTokens = {
   },
   floorUnassigned: 'rgba(224, 242, 254, 0.04)',
   wallBrickMortar: 'rgba(15, 29, 51, 0.85)',
+  pillarFill: 'rgba(148, 163, 184, 0.22)',
+  pillarHatch: 'rgba(224, 242, 254, 0.30)',
+  lightwellFill: 'rgba(125, 211, 252, 0.14)',
+  lightwellGrid: 'rgba(125, 211, 252, 0.42)',
+  structuralHoleLabel: '#93c5fd',
   roomLabel: '#e0f2fe',
   roomSubLabel: '#7fa6c4',
   labelHalo: 'rgba(15, 29, 51, 0.9)',
@@ -224,6 +240,11 @@ export const L3_PRINT_TOKENS: CanvasThemeTokens = {
   wallWidthScale: 1.35,
   openingGapFill: '#ffffff',
   floorUnassigned: '#ffffff',
+  pillarFill: '#e5e7eb',
+  pillarHatch: 'rgba(17, 24, 39, 0.32)',
+  lightwellFill: '#f0f9ff',
+  lightwellGrid: 'rgba(55, 65, 81, 0.34)',
+  structuralHoleLabel: '#4b5563',
   labelHalo: 'rgba(255, 255, 255, 0.94)',
   roomLabel: '#111827',
   roomSubLabel: '#374151',

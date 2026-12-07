@@ -1,5 +1,6 @@
 import { withPreviewEntity } from '../../house/modular-groups.ts'
 import { getFurniture } from '../../house/catalog.ts'
+import type { StructuralHole } from '../../house/flood-fill.ts'
 import { entityWorldCells, HOUSE_GRID_SIZE_METERS, segmentEnd } from '../../house/geometry.ts'
 import type { EdgeKind, Entity, Floor, Placement, Point, Segment, UnitEdge } from '../../house/types.ts'
 import { renderFloorplan, type CornerSafeInset, type FloorplanRoom } from '../canvas/floorplan-renderer.ts'
@@ -76,6 +77,7 @@ export function renderEditScene(
   wallDrag: { start: Point; end: Point } | null, snap: WallSnap, edgeKind: EdgeKind,
   handles: RotateHandleBox | null, hovered: RotateHandleDir | null,
   cornerInset?: CornerSafeInset,
+  structuralHoles?: readonly StructuralHole[],
 ) {
   const ctx = prepareHiDpiCanvas(canvas, size.width, size.height)
   if (!ctx) return
@@ -94,7 +96,7 @@ export function renderEditScene(
   }
   const displayFloor = g ? { ...floor, entities: withPreviewEntity(floor.entities, g) } : floor
   const groups = renderFloorplan(ctx, {
-    mode: 'edit', tokens: t, floor: displayFloor, previewEntityId: g?.id, rooms, viewport: vp, width: size.width, height: size.height, cornerInset,
+    mode: 'edit', tokens: t, floor: displayFloor, previewEntityId: g?.id, rooms, structuralHoles, viewport: vp, width: size.width, height: size.height, cornerInset,
     selectedIds: state.selection?.type === 'entity' ? new Set([state.selection.id]) : undefined, invalidIds, preview,
   })
   const sel = state.selection

@@ -1,8 +1,16 @@
-import { DEFAULT_WALL_STYLE } from './catalog.js'
+import { DEFAULT_WALL_STYLE, HOUSE_CATALOG } from './catalog.js'
 import { adjacentCells, cellKey, edgeBetween, HOUSE_MAX_GRIDS, mountedFacingCell, neighbors4, segmentBounds,
   unitEdgeKey, unitEdges } from './geometry.js'
 import { sanitizePromptText } from './house-text.js'
-import type { Edge, Floor, Point, RoomSeed } from './types.js'
+import type { Edge, Floor, Opening, Point, RoomSeed } from './types.js'
+
+export const STRUCTURAL_HOLE_MAX_GRIDS = 4
+export type StructuralHoleKind = 'pillar' | 'lightwell'
+export interface StructuralHole {
+  kind: StructuralHoleKind
+  regionIndex: number
+  cells: Point[]
+}
 
 export interface RoomRegion { cells: Point[]; seed: RoomSeed | null; seeds: RoomSeed[] }
 
@@ -14,13 +22,31 @@ export interface FloodFillResult {
   edgeByUnit: Map<string, Edge>
   danglingEdges: Edge[]
   regions: RoomRegion[]
+  structuralHoles: StructuralHole[]
+  structuralHoleByRegion: Map<number, StructuralHoleKind>
+  structuralHoleByCell: Map<string, StructuralHoleKind>
 }
 
 function emptyFloodFill(): FloodFillResult {
   return {
     roomCells: Object.create(null) as Record<string, Point[]>, roomIdByCell: new Map(), regionByCell: new Map(),
     edgeByUnit: new Map(), danglingEdges: [], regions: [],
+    structuralHoles: [], structuralHoleByRegion: new Map(), structuralHoleByCell: new Map(),
   }
+}
+
+function indexOpenings(openings: Opening[]): Map<string, Opening> {
+  const byUnit = new Map<string, Opening>()
+  for (const opening of openings) {
+    if (!Number.isSafeInteger(opening.span) || opening.span < 1 || opening.span > HOUSE_MAX_GRIDS) continue
+    const passable = Boolean(HOUSE_CATALOG.openings[opening.kind]?.passable)
+    for (const unit of unitEdges(opening)) {
+      const key = unitEdgeKey(unit)
+      const previous = byUnit.get(key)
+      if (!previous || (passable && !HOUSE_CATALOG.openings[previous.kind]?.passable)) byUnit.set(key, opening)
+    }
+  }
+  return byUnit
 }
 
 /** The padded perimeter flood is outdoors. Every edge kind seals topology; openings do not. */
@@ -81,7 +107,15 @@ export function floodFillRooms(floor: Floor): FloodFillResult {
     const index = result.regionByCell.get(cellKey(seed.seedCell))
     if (index !== undefined) result.regions[index]!.seeds.push(seed)
   }
-  for (const region of result.regions) {
+  const openingByUnit = indexOpenings(floor.openings)
+  for (const [index, region] of result.regions.entries()) {
+    const holeKind = classifyStructuralHole(floor, result, region, openingByUnit)
+    if (holeKind !== null) {
+      result.structuralHoles.push({ kind: holeKind, regionIndex: index, cells: region.cells })
+      result.structuralHoleByRegion.set(index, holeKind)
+      for (const p of region.cells) result.structuralHoleByCell.set(cellKey(p), holeKind)
+      continue
+    }
     const seed = region.seeds[0]
     if (!seed) continue
     region.seed = seed
@@ -103,24 +137,50 @@ export function floodFillRooms(floor: Floor): FloodFillResult {
   return result
 }
 
-/** An unseeded structure core surrounded by one named room is not another room. */
-export function isStructuralHole(floor: Floor, topology: FloodFillResult, region: RoomRegion): boolean {
-  if (region.seeds.length || !region.cells.length) return false
-  const index = topology.regionByCell.get(cellKey(region.cells[0]!))
-  let containingRoom: string | undefined
-  const openingKeys = new Set(floor.openings.flatMap(opening => unitEdges(opening).map(unitEdgeKey)))
+export function classifyStructuralHole(
+  floor: Floor,
+  topology: Pick<FloodFillResult, 'regionByCell' | 'edgeByUnit'>,
+  region: RoomRegion,
+  openingByUnit?: ReadonlyMap<string, Opening>,
+): StructuralHoleKind | null {
+  const first = region.cells[0]
+  if (!first) return null
+  let { x: minX, y: minY } = first
+  let { x: maxX, y: maxY } = first
+  for (const { x, y } of region.cells) {
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y)
+    maxY = Math.max(maxY, y)
+  }
+  if (maxX - minX + 1 > STRUCTURAL_HOLE_MAX_GRIDS || maxY - minY + 1 > STRUCTURAL_HOLE_MAX_GRIDS) return null
+  const index = topology.regionByCell.get(cellKey(first))
+  if (index === undefined) return null
+  const openings = openingByUnit ?? indexOpenings(floor.openings)
+  let hasBoundary = false
+  let allSolidWall = true
   for (const p of region.cells) {
     for (const neighbor of neighbors4(p)) {
-      const neighborKey = cellKey(neighbor)
-      if (topology.regionByCell.get(neighborKey) === index) continue
-      const roomId = topology.roomIdByCell.get(neighborKey)
+      const neighborIndex = topology.regionByCell.get(cellKey(neighbor))
+      if (neighborIndex === index) continue
+      if (neighborIndex === undefined) return null
       const edgeKey = unitEdgeKey(edgeBetween(p, neighbor))
-      if (!roomId || (containingRoom && roomId !== containingRoom)
-          || topology.edgeByUnit.get(edgeKey)?.kind !== 'solid_wall' || openingKeys.has(edgeKey)) return false
-      containingRoom = roomId
+      const edge = topology.edgeByUnit.get(edgeKey)
+      if (!edge) return null
+      const opening = openings.get(edgeKey)
+      const edgeSpec = HOUSE_CATALOG.edges[edge.kind]
+      const openingSpec = opening ? HOUSE_CATALOG.openings[opening.kind] : undefined
+      if (!edgeSpec || !edgeSpec.blocksWalking || openingSpec?.passable) return null
+      hasBoundary = true
+      if (edge.kind !== 'solid_wall' || opening !== undefined) allSolidWall = false
     }
   }
-  return containingRoom !== undefined
+  if (!hasBoundary) return null
+  return allSolidWall ? 'pillar' : 'lightwell'
+}
+
+export function isStructuralHole(floor: Floor, topology: FloodFillResult, region: RoomRegion): boolean {
+  return classifyStructuralHole(floor, topology, region) !== null
 }
 
 export function nextDefaultRoomName(names: Iterable<string>): string {
@@ -154,10 +214,15 @@ export function migrateRoomSeeds(previous: Floor, next: Floor): Floor {
   const previousSeedById = new Map(previous.roomSeeds.map(seed => [seed.id, seed]))
   const previousFlooringByRoomId = new Map(previous.flooring.map(layer => [layer.roomId, layer.material]))
   const inheritedFlooring: Floor['flooring'] = []
-  const winners = after.regions.map(region => [...region.seeds].sort((a, b) => {
-    const byArea = (before.roomCells[b.id]?.length ?? 0) - (before.roomCells[a.id]?.length ?? 0)
-    return byArea || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  })[0])
+  const winners = after.regions.map((region, index) => {
+    if (after.structuralHoleByRegion.has(index)) return undefined
+    return region.seeds
+      .filter(seed => !before.structuralHoleByCell.has(cellKey(seed.seedCell)))
+      .sort((a, b) => {
+        const byArea = (before.roomCells[b.id]?.length ?? 0) - (before.roomCells[a.id]?.length ?? 0)
+        return byArea || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      })[0]
+  })
   const seenIds = new Set([...previous.roomSeeds, ...next.roomSeeds].map(seed => seed.id))
   const seenNames = new Set(winners.flatMap(seed => seed ? [seed.name] : []))
   let counter = Math.max(previous.idHighWaterMarks?.room ?? 0, next.idHighWaterMarks?.room ?? 0)
@@ -165,23 +230,15 @@ export function migrateRoomSeeds(previous: Floor, next: Floor): Floor {
     const number = /^r_(\d+)$/.exec(id)?.[1]
     if (number && Number.isSafeInteger(Number(number))) counter = Math.max(counter, Number(number))
   }
-  const previousHoles = new Set<number>()
-  for (const [index, region] of before.regions.entries()) {
-    if (isStructuralHole(previous, before, region)) previousHoles.add(index)
-  }
   const seedsByRegion = new Map<number, RoomSeed>()
   for (const [index, region] of after.regions.entries()) {
+    if (after.structuralHoleByRegion.has(index)) continue
     const retained = winners[index]
     if (retained) {
       seedsByRegion.set(index, retained)
       continue
     }
     const anchor = region.cells[0]!
-    const previousIndex = before.regionByCell.get(cellKey(anchor))
-    if (previousIndex !== undefined && previousHoles.has(previousIndex)
-        && region.cells.length === before.regions[previousIndex]!.cells.length
-        && region.cells.every(p => before.regionByCell.get(cellKey(p)) === previousIndex)
-        && isStructuralHole(next, after, region)) continue
     if (counter >= Number.MAX_SAFE_INTEGER) throw new Error('房间编号已达上限')
     const id = `r_${++counter}`
     const name = nextDefaultRoomName(seenNames)

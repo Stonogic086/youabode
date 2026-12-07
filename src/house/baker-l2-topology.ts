@@ -4,6 +4,8 @@ import {
 } from './baker-grid.js'
 import type { Room, Scene } from './baker-scene.js'
 import type { Entry } from './baker-walkable.js'
+import { HOUSE_CATALOG } from './catalog.js'
+import { STRUCTURAL_HOLE_MAX_GRIDS } from './flood-fill.js'
 
 export interface BoundaryEdge { key: number; from: Point; to: Point; tangent: Direction; normal: Direction }
 export interface BoundaryLoop { edges: BoundaryEdge[]; area: number }
@@ -116,8 +118,18 @@ export function buildTopology(scene: Scene, room: Room) {
   const structures: WallNode[] = holes.map((hole, i) => {
     const box = boxOf(hole.edges.map(edge => edge.from))
     const units = hole.edges.map(edge => edge.key)
-    return { id: `ic_${room.id}_${i + 1}`, name: box.right - box.left <= 4 && box.bottom - box.top <= 4 ? '立柱' : '中央封闭墙体',
-      kind: 'inner_core', units, center: avg(units.map(edgeMidpoint)) }
+    const fitsCoreSize = box.right - box.left <= STRUCTURAL_HOLE_MAX_GRIDS && box.bottom - box.top <= STRUCTURAL_HOLE_MAX_GRIDS
+    const holeCellsAreRooms = units.some(key => scene.cells.has(edgeSides(key).find(cell => !room.cellSet.has(cell))!))
+    const hasPassableBoundary = units.some(key => {
+      const edge = scene.edges.get(key)
+      const opening = scene.openings.get(key)
+      return (edge && !HOUSE_CATALOG.edges[edge.kind].blocksWalking)
+        || (opening !== undefined && HOUSE_CATALOG.openings[opening.kind].passable)
+    })
+    const allSolidWall = units.every(key => scene.edges.get(key)?.kind === 'solid_wall' && !scene.openings.has(key))
+    const name = fitsCoreSize && !holeCellsAreRooms && !hasPassableBoundary
+      ? (allSolidWall ? '立柱' : '天井') : '中央封闭墙体'
+    return { id: `ic_${room.id}_${i + 1}`, name, kind: 'inner_core', units, center: avg(units.map(edgeMidpoint)) }
   })
   const internal = room.edgeKeys.filter(key => edgeSides(key).every(cell => room.cellSet.has(cell)))
   const walls = (['solid_wall', 'glass_partition'] as const).flatMap(kind =>

@@ -17,34 +17,40 @@ export function deviation(p: Point, a: Point, b: Point): number {
 export const orderLocal = (zone: Zone, axis: Direction, sign = 1) => (a: Thing, b: Thing) =>
   sign * dot(minus(a.center, b.center), VECTOR[axis]) || b.weight - a.weight || compareId(a.id, b.id)
 const cornerPrefix = (corner?: boolean) => corner ? '墙角的' : ''
+const childCornerPrefix = (things: Things) => (child: Item) => cornerPrefix(things.byId.get(child.id)?.corner)
 
 function itemName(thing: Thing, things: Things): string {
   const item = thing.item!
-  const prefix = (child: Item) => cornerPrefix(things.byId.get(child.id)?.corner)
+  const prefix = childCornerPrefix(things)
   return cornerPrefix(thing.corner) + item.display + parenthetical(attachmentPhrases(item,
     child => things.byId.get(child.id)?.zone === thing.zone, child => prefix(child) + child.display, prefix))
 }
 
-const nearPhrase = (near?: Item[]) => parenthetical(near?.length ? [`旁有${countItemNames(near, item => item.display)}`] : [])
+function nearPhrase(near: Item[] | undefined, things: Things): string {
+  if (!near?.length) return ''
+  const prefix = childCornerPrefix(things)
+  return parenthetical([`旁有${countItemNames(near, child => prefix(child) + child.display, prefix)}`])
+}
 
-function featureName(thing: Thing): string {
-  return thing.feature!.name + nearPhrase(thing.near)
+function featureName(thing: Thing, things: Things): string {
+  return thing.feature!.name + nearPhrase(thing.near, things)
 }
 
 function words(thing: Thing, things: Things, island: boolean, scene?: Scene): [string, string] {
   if (thing.item) {
     const label = itemName(thing, things)
     if (thing.item.placement === 'wall') return ['挂着', label]
+    const detached = (thing.wallDistance ?? 0) > 0
     if (thing.outer && scene) {
       const kind = scene.edges.get(thing.outer.key)?.kind
-      if (kind === 'railing') return ['靠栏杆摆着', label]
-      if (kind === 'glass_partition') return ['靠玻璃隔断摆着', label]
+      if (kind === 'railing') return [detached ? '栏杆近旁摆着' : '靠栏杆摆着', label]
+      if (kind === 'glass_partition') return [detached ? '玻璃隔断近旁摆着' : '靠玻璃隔断摆着', label]
       if (kind === 'virtual_divider') return ['靠交界处摆着', label]
     }
-    return [island ? '摆着' : '靠着', label]
+    return [island ? '摆着' : detached ? '近旁摆着' : '靠着', label]
   }
-  if (isWindow(thing.feature!)) return ['开着', `一扇${featureName(thing)}`]
-  return [thing.feature!.kind === 'inner' ? '开着' : '', featureName(thing)]
+  if (isWindow(thing.feature!)) return ['开着', `一扇${featureName(thing, things)}`]
+  return [thing.feature!.kind === 'inner' ? '开着' : '', featureName(thing, things)]
 }
 
 function joinWords(sequence: Array<[string, string]>): string {
@@ -63,7 +69,11 @@ export function renderThings(list: Thing[], things: Things, { island = false, sc
     const fusion = fused?.get(thing), { feature, item } = thing
     if (fusion) {
       const name = feature!.name
-      return { verb: '', label: `开着一扇${featureName(thing)}，${name}前靠着${fusion.map(child => itemName(child, things)).join('、')}` }
+      return {
+        verb: '',
+        label: `开着一扇${featureName(thing, things)}，${name}前${joinWords(fusion.map(child =>
+          [(child.wallDistance ?? 0) > 0 ? '摆着' : '靠着', itemName(child, things)]))}`,
+      }
     }
     const [verb, label] = words(thing, things, island, scene)
     if (feature?.measureWord && feature.noun && !thing.near?.length) {
@@ -87,7 +97,7 @@ function windowFusion(list: Thing[], things: Things, scene: Scene): string {
   for (const item of list) {
     if (item.item?.placement !== 'floor') continue
     const normal = item.outer!.normal, R = VECTOR[RIGHT[normal]]
-    const box = item.item.box
+    const box = item.item.wallAnchor?.box ?? item.item.box
     const slice = (a: Point, b: Point) => [dot(a, R), dot(b, R)].sort((a, b) => a - b)
     const f = slice({ x: box.left, y: box.top }, { x: box.right, y: box.bottom })
     for (const window of list) {
@@ -135,7 +145,7 @@ export function orthogonalWalls(scene: Scene, room: Room, walk: Walkable, topolo
         const opening = list.find(thing => thing.feature?.id === link.id)
         list = list.filter(thing => thing !== opening)
         if (entry?.id !== link.id || list.length) result.push(`${direction}与${neighbor.name}开放式相连` +
-          nearPhrase(opening?.near) +
+          nearPhrase(opening?.near, things) +
           (list.length ? `，${windowFusion(list, things, scene)}` : ''))
         continue
       }

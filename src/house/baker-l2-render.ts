@@ -52,6 +52,8 @@ export function outlineMetrics(topology: Topology) {
 
 const wallLabel = (wall: WallNode) => wall.name === '中央封闭墙体' ? '中央墙体' : wall.name
 const structurePhrase = (wall: WallNode) => wall.kind === 'inner_core' ? wall.name : `一道${wall.name}`
+const structurePresence = (wall: WallNode) => wall.name === '天井' ? '是一处天井' : `立着${structurePhrase(wall)}`
+const leadStructurePresence = (wall: WallNode) => wall.name === '天井' ? '设有天井' : `立着${structurePhrase(wall)}`
 function interiorWalls(zone: Zone, zones: Zone[], topology: Topology, list: Thing[], things: Things): string[] {
   const selected = new Set(zone.keys)
   const wallNames = [['前侧', OPPOSITE[zone.facing]], ['左侧', LEFT[zone.facing]],
@@ -65,7 +67,7 @@ function interiorWalls(zone: Zone, zones: Zone[], topology: Topology, list: Thin
         const cells = new Set(zone.keys)
         return wall.units.some(key => edgeSides(key).some(cell => cells.has(cell)))
       })
-      if (owner === zone) result.push(`${zonePosition(wall.center, zone, zones.length > 1)}立着${structurePhrase(wall)}`)
+      if (owner === zone) result.push(`${zonePosition(wall.center, zone, zones.length > 1)}${structurePresence(wall)}`)
       continue
     }
     const holes = items.filter(item => item.feature?.kind === 'inner')
@@ -161,20 +163,24 @@ function leadText(room: Room, topology: Topology, things: Things, zones: Zone[],
   const box = boxOf(room.cells, true), x = box.right - box.left, y = box.bottom - box.top
   const depth = Math.max(...zones.map(zone => zone.depth)), wide = facing === 'E' || facing === 'W'
   const ratio = wide ? x / y : y / x, aspect = ratio > 1.4 ? '，房间偏狭长' : ratio < .72 ? '，房间横向偏宽' : ''
-  const pillars = topology.structures.filter(wall => wall.name === '立柱')
+  const hasCore = topology.structures.some(wall => wall.name === '中央封闭墙体')
   let mentioned: WallNode | undefined
-  if (topology.structures.some(wall => wall.name === '中央封闭墙体')) text += '，这是一个回字形环状空间，中央立着封闭墙体'
+  if (hasCore) text += '，这是一个回字形环状空间，中央立着封闭墙体'
   else if (depth >= 2) text += '，这是一个多级曲折的异形空间'
   else if (zones.length >= 3) text += '，房间呈凹凸多拐角格局'
   else if (zones.length === 2 && zones[1]!.blockerKind === 'outer_corner') text += '，房间呈 L 型'
   else if (zones.length === 2 && zones[1]!.blocker) {
     mentioned = zones[1]!.blocker
-    text += `${aspect}，房内立着${structurePhrase(mentioned)}`
+    text += `${aspect}，房内${leadStructurePresence(mentioned)}`
   } else if (curved) text += '，这是一个轮廓近似弧形的不规则空间'
   else if (room.cells.length / (x * y) >= .8) text += aspect
   else text += '，这是一个不规则通透空间'
-  const n = pillars.filter(wall => wall !== mentioned).length
-  if (n && !topology.structures.some(wall => wall.name === '中央封闭墙体')) text += `，房内立着${n > 1 ? `${n}根` : ''}立柱`
+  const pillarCount = topology.structures.filter(wall => wall.name === '立柱' && wall !== mentioned).length
+  const lightwellCount = topology.structures.filter(wall => wall.name === '天井' && wall !== mentioned).length
+  if (pillarCount && !hasCore) text += `，房内立着${pillarCount > 1 ? `${pillarCount}根` : ''}立柱`
+  if (lightwellCount) {
+    text += `，${hasCore || pillarCount || mentioned ? '另' : '房内'}设有${lightwellCount > 1 ? `${lightwellCount}处` : ''}天井`
+  }
   if (room.wallStyle !== DEFAULT_WALL_STYLE) text += `，墙面是${HOUSE_CATALOG.wallStyles[room.wallStyle].label}`
   return `${text}。`
 }
@@ -185,7 +191,7 @@ export function bakeRoomView(scene: Scene, room: Room, walk: Walkable, topology:
     { point: centerOf(defaultCell(room, walk.walkable)), enteredViaNeck: false }
   const facing = entry?.facing ?? 'N'
   const { zones, assigned } = splitVisibility(scene, room, topology, opaque, walk.walkable, point, facing)
-  const things = assignThings(room, topology, features, collection, index, zones, assigned, entry)
+  const things = assignThings(scene, room, topology, features, collection, index, zones, assigned, entry)
   const curved = metrics.isCurvedRoom
   const text = (zone: Zone) => zoneText(scene, room, walk, zone, zones, topology, things, entry, curved)
   let result = leadText(room, topology, things, zones, facing, entry, enteredViaNeck, curved)

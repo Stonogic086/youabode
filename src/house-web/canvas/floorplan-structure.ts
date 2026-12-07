@@ -1,4 +1,5 @@
 import { HOUSE_CATALOG } from '../../house/catalog.ts'
+import type { StructuralHole } from '../../house/flood-fill.ts'
 import { adjacentCells, cellKey, segmentEnd, unitEdgeKey, unitEdges } from '../../house/geometry.ts'
 import type { FlooringMaterial, Opening, Point, Segment, WallStyle } from '../../house/types.ts'
 import type { CanvasThemeTokens } from '../design/theme-tokens.ts'
@@ -115,6 +116,80 @@ function drawWallPattern(ctx: Ctx, sc: FloorplanScene, style: WallStyle, x: numb
     along ? (ctx.moveTo(x + w * j, y), ctx.lineTo(x + w * j, y + h)) : (ctx.moveTo(x, y + h * j), ctx.lineTo(x + w, y + h * j))
     ctx.stroke()
   }
+}
+
+export function drawStructuralHoles(ctx: Ctx, sc: FloorplanScene, holes: readonly StructuralHole[]): void {
+  for (const hole of holes) {
+    if (!hole.cells.length) continue
+    const path = new Path2D()
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const c of hole.cells) {
+      const x = c.x * sc.s + sc.ox, y = c.y * sc.s + sc.oy
+      path.rect(x, y, sc.s, sc.s)
+      minX = Math.min(minX, x); minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x + sc.s); maxY = Math.max(maxY, y + sc.s)
+    }
+    ctx.fillStyle = hole.kind === 'pillar' ? sc.t.pillarFill : sc.t.lightwellFill
+    ctx.fill(path)
+    if (sc.p.mode === 'mini') continue
+    ctx.save()
+    ctx.clip(path)
+    ctx.beginPath()
+    if (hole.kind === 'pillar') {
+      const step = Math.max(5, Math.round(sc.s * 0.32)), h = maxY - minY
+      for (let x = minX - h; x <= maxX; x += step) {
+        ctx.moveTo(x, maxY); ctx.lineTo(x + h, minY)
+      }
+      ctx.lineWidth = 1; ctx.strokeStyle = sc.t.pillarHatch; ctx.stroke()
+    } else {
+      const inset = Math.max(2, Math.min(5, sc.s * 0.14))
+      ctx.setLineDash([4, 3])
+      ctx.moveTo(minX + inset, minY + inset); ctx.lineTo(maxX - inset, maxY - inset)
+      ctx.moveTo(maxX - inset, minY + inset); ctx.lineTo(minX + inset, maxY - inset)
+      if (maxX - minX > inset * 2.5 && maxY - minY > inset * 2.5) {
+        ctx.rect(minX + inset, minY + inset, maxX - minX - inset * 2, maxY - minY - inset * 2)
+      }
+      ctx.lineWidth = 1; ctx.strokeStyle = sc.t.lightwellGrid; ctx.stroke()
+      ctx.setLineDash([])
+    }
+    ctx.restore()
+  }
+}
+
+export function drawStructuralHoleLabels(ctx: Ctx, sc: FloorplanScene, holes: readonly StructuralHole[], font: string): void {
+  if (sc.p.mode === 'mini' || sc.s < 14 || !holes.length) return
+  const size = Math.round(Math.max(9, Math.min(12, sc.s * 0.34)))
+  ctx.save()
+  ctx.font = `500 ${size}px ${font}`
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
+  for (const hole of holes) {
+    if (!hole.cells.length) continue
+    const own = new Set(hole.cells.map(cellKey))
+    const cx = hole.cells.reduce((sum, c) => sum + c.x, 0) / hole.cells.length
+    const cy = hole.cells.reduce((sum, c) => sum + c.y, 0) / hole.cells.length
+    const exactCell = { x: Math.floor(cx + 0.5), y: Math.floor(cy + 0.5) }
+    const anchorCell = own.has(cellKey(exactCell))
+      ? exactCell
+      : hole.cells.reduce((b, c) => ((c.x - cx) ** 2 + (c.y - cy) ** 2 < (b.x - cx) ** 2 + (b.y - cy) ** 2 ? c : b))
+    let runLeft = anchorCell.x, runRight = anchorCell.x
+    while (own.has(cellKey({ x: runLeft - 1, y: anchorCell.y }))) runLeft--
+    while (own.has(cellKey({ x: runRight + 1, y: anchorCell.y }))) runRight++
+    const text = hole.kind === 'pillar' ? '立柱' : '天井'
+    const textW = ctx.measureText(text).width
+    if (textW + 6 > (runRight - runLeft + 1) * sc.s || size + 4 > sc.s) continue
+    const target = own.has(cellKey(exactCell))
+      ? { x: cx + 0.5, y: cy + 0.5 }
+      : { x: (runLeft + runRight + 1) / 2, y: anchorCell.y + 0.5 }
+    const p = toScreen(sc, target)
+    const clip = new Path2D()
+    for (const c of hole.cells) clip.rect(c.x * sc.s + sc.ox, c.y * sc.s + sc.oy, sc.s, sc.s)
+    ctx.save()
+    ctx.clip(clip)
+    ctx.lineWidth = 3; ctx.strokeStyle = sc.t.labelHalo; ctx.strokeText(text, p.x, p.y)
+    ctx.fillStyle = sc.t.structuralHoleLabel; ctx.fillText(text, p.x, p.y)
+    ctx.restore()
+  }
+  ctx.restore()
 }
 
 // ③ Structure edges & openings ───────────────────────────────

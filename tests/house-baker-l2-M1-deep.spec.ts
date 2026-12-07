@@ -175,7 +175,7 @@ describe('L2 确定性烘焙深区与家具近景', () => {
     bp.floors[0].entities = [table, ...books, ...plants]
     const { furnitureViews, roomViews } = bake(bp)
     expect(furnitureViews.table).toContain('上面放着3本书，旁紧挨着4盆盆栽，一旁有2盆盆栽')
-    expect(roomViews.r_main!.from_op_main).toContain('旁紧挨着墙角的2盆盆栽、2盆盆栽，一旁有2盆盆栽，上面放着3本书')
+    expect(roomViews.r_main!.from_op_main).toContain('旁紧挨着墙角的客厅盆栽1、3盆盆栽，一旁有2盆盆栽，上面放着3本书')
   })
 
   it('家具前方按方位及距离档合并普通窗', () => {

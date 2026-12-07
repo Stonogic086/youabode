@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as PtrEvent } from 'react'
+import { floodFillRooms } from '../../house/flood-fill.ts'
 import { normalizeBlueprintCoords } from '../../house/geometry.ts'
 import { formatZonedClock, getBrowserTimeZone, resolveHouseTimeZone } from '../../house/house-time.ts'
 import { DEFAULT_HOUSE_AGENT_NAME } from '../../house/house-text.ts'
@@ -69,7 +70,8 @@ export function LiveView({ data, isMobile, exportingL3, onEnterEdit, onOpenL1, o
   const { schedule, recentActivityLog: log, hasUnpublishedDraft: hasDraft, hostMeta } = data
   const bp = useMemo(() => normalizeBlueprintCoords(rawBp), [rawBp])
   const floor = bp.floors[0]
-  const rooms = useMemo(() => buildFloorplanRooms(floor, baked.roomCells), [floor, baked.roomCells])
+  const topology = useMemo(() => floodFillRooms(floor), [floor])
+  const rooms = useMemo(() => buildFloorplanRooms(floor, baked.roomCells, topology.structuralHoleByCell), [floor, baked.roomCells, topology.structuralHoleByCell])
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [{ width: w, height: h }, setSize] = useState({ width: 0, height: 0 })
@@ -172,6 +174,7 @@ export function LiveView({ data, isMobile, exportingL3, onEnterEdit, onOpenL1, o
       tokens: LIGHT_PAPER_TOKENS,
       floor,
       rooms,
+      structuralHoles: topology.structuralHoles,
       viewport: vp,
       width: w,
       height: h,
@@ -182,7 +185,7 @@ export function LiveView({ data, isMobile, exportingL3, onEnterEdit, onOpenL1, o
       timeMs,
       agent: marker,
     })
-  }, [marker, baked, debug, floor, fold, isMobile, rooms, w, h, timeMs, vp, hasSize])
+  }, [marker, baked, debug, floor, fold, isMobile, rooms, topology.structuralHoles, w, h, timeMs, vp, hasSize])
 
   const gRef = useRef({ ptrs: new Map<number, Point>(), down: { x: 0, y: 0 }, moved: false })
   const onPtr = (e: PtrEvent<HTMLCanvasElement>, kind: 'd' | 'm' | 'u' | 'cancel') => {

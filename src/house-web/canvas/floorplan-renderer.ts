@@ -1,11 +1,12 @@
 import { getFurniture, HOUSE_CATALOG } from '../../house/catalog.ts'
+import { floodFillRooms, type StructuralHole, type StructuralHoleKind } from '../../house/flood-fill.ts'
 import { cellKey, entityWorldCells } from '../../house/geometry.ts'
 import { DEFAULT_HOUSE_AGENT_NAME } from '../../house/house-text.ts'
 import { resolveFloorModularGroups } from '../../house/modular-groups.ts'
 import type { Floor, FlooringMaterial, Point, Rotation, RoomType, WallStyle } from '../../house/types.ts'
 import type { EditorViewport } from '../core/editor-viewport.ts'
 import type { CanvasThemeTokens } from '../design/theme-tokens.ts'
-import { drawEdges, drawOpening, drawRooms, toScreen } from './floorplan-structure.ts'
+import { drawEdges, drawOpening, drawRooms, drawStructuralHoleLabels, drawStructuralHoles, toScreen } from './floorplan-structure.ts'
 import type { Ctx, FloorplanScene } from './floorplan-structure.ts'
 import { drawFurnitureLabel } from './furniture/types.ts'
 import { renderFurnitureItem } from './furniture/registry.ts'
@@ -31,6 +32,7 @@ export interface RenderFloorplanParams {
   tokens: CanvasThemeTokens
   floor: Floor
   rooms: readonly FloorplanRoom[]
+  structuralHoles?: readonly StructuralHole[]
   viewport: EditorViewport
   /** Canvas size in CSS px (context is expected to be pre-scaled for DPR). */
   width: number
@@ -52,12 +54,19 @@ const FONT = '"PingFang SC", "Noto Sans SC", system-ui, sans-serif'
 const ROT_BY_FACING = { S: 0, W: 90, N: 180, E: 270 } as const satisfies Record<string, Rotation>
 
 /** Join a blueprint floor with baked/flood-filled room cells into renderable rooms. */
-export function buildFloorplanRooms(floor: Floor, roomCells: Readonly<Record<string, readonly Point[]>>): FloorplanRoom[] {
-  return floor.roomSeeds.map(seed => ({
-    id: seed.id, name: seed.name, type: seed.type, cells: roomCells[seed.id] ?? [],
-    wallStyle: seed.wallStyle ?? 'white', wallOverrides: seed.wallOverrides,
-    flooring: floor.flooring.find(entry => entry.roomId === seed.id)?.material ?? null,
-  }))
+export function buildFloorplanRooms(
+  floor: Floor,
+  roomCells: Readonly<Record<string, readonly Point[]>>,
+  structuralHoleByCell?: ReadonlyMap<string, StructuralHoleKind>,
+): FloorplanRoom[] {
+  const holeByCell = structuralHoleByCell ?? floodFillRooms(floor).structuralHoleByCell
+  return floor.roomSeeds
+    .filter(seed => !holeByCell.has(cellKey(seed.seedCell)))
+    .map(seed => ({
+      id: seed.id, name: seed.name, type: seed.type, cells: roomCells[seed.id] ?? [],
+      wallStyle: seed.wallStyle ?? 'white', wallOverrides: seed.wallOverrides,
+      flooring: floor.flooring.find(entry => entry.roomId === seed.id)?.material ?? null,
+    }))
 }
 
 export function indexFloorplanRooms(rooms: readonly FloorplanRoom[]) {
@@ -69,15 +78,18 @@ export function indexFloorplanRooms(rooms: readonly FloorplanRoom[]) {
 /** One pure renderer for live / edit / mini / l3-export. */
 export function renderFloorplan(ctx: Ctx, params: RenderFloorplanParams) {
   const roomByCell = indexFloorplanRooms(params.rooms)
+  const structuralHoles = params.structuralHoles ?? floodFillRooms(params.floor).structuralHoles
   const sc: FloorplanScene = { p: params, t: params.tokens, s: params.viewport.scale, ox: params.viewport.offset.x, oy: params.viewport.offset.y, roomByCell }
   ctx.save()
   ctx.fillStyle = sc.t.canvasBg
   ctx.fillRect(0, 0, params.width, params.height)
   if (sc.t.showGrid && params.mode !== 'l3-export') drawGrid(ctx, sc)
   drawRooms(ctx, sc)
+  drawStructuralHoles(ctx, sc, structuralHoles)
   drawEdges(ctx, sc)
   for (const opening of params.floor.openings) drawOpening(ctx, sc, opening)
   drawRoomLabels(ctx, sc)
+  drawStructuralHoleLabels(ctx, sc, structuralHoles, FONT)
   const groups = drawFurniture(ctx, sc)
   drawOverlays(ctx, sc)
   drawCornerMarks(ctx, sc)

@@ -1,9 +1,10 @@
 import { HOUSE_CATALOG } from '../../house/catalog.ts'
+import { migrateRoomSeeds } from '../../house/flood-fill.ts'
 import { HOUSE_MAX_GRIDS } from '../../house/geometry.ts'
 import type { Edge, Floor, Opening, OpeningKind, Point, ValidationIssue } from '../../house/types.ts'
 import { validateOpeningPlacement } from '../../house/validator.ts'
 import { allocateFloorId, retainFloorIds } from './editor-ids.ts'
-import { DEFAULT_WALL_SNAP, distanceToWall, snapGrid } from './editor-walls.ts'
+import { boundsWithinCanvas, DEFAULT_WALL_SNAP, distanceToWall, snapGrid } from './editor-walls.ts'
 import type { WallSnap } from './editor-walls.ts'
 
 export interface OpeningPlacementOptions {
@@ -70,7 +71,8 @@ export function applyOpening(floor: Floor, opening: Opening): { floor: Floor; is
   if (current && current.axis === opening.axis && current.kind === opening.kind
     && current.x === opening.x && current.y === opening.y && current.span === opening.span) return { floor, issues }
   const openings = current ? floor.openings.map(item => item === current ? opening : item) : [...floor.openings, opening]
-  return { floor: retainFloorIds({ ...floor, openings }, floor), issues }
+  const next = retainFloorIds({ ...floor, openings }, floor)
+  return { floor: boundsWithinCanvas(next.edges) ? migrateRoomSeeds(floor, next) : next, issues }
 }
 
 export function updateOpening(
@@ -82,5 +84,7 @@ export function updateOpening(
 
 export function eraseOpening(floor: Floor, id: string): Floor {
   const openings = floor.openings.filter(item => item.id !== id)
-  return openings.length === floor.openings.length ? floor : retainFloorIds({ ...floor, openings }, floor)
+  if (openings.length === floor.openings.length) return floor
+  const next = retainFloorIds({ ...floor, openings }, floor)
+  return boundsWithinCanvas(next.edges) ? migrateRoomSeeds(floor, next) : next
 }

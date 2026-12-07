@@ -5,7 +5,7 @@ import { HOUSE_TEXT_LIMITS } from '../../house/house-text.ts'
 import type { Blueprint } from '../../house/types.ts'
 import { HouseApiConflict, type HouseApiClient } from '../core/api-client.ts'
 import { DEFAULT_GRID_PIXELS, type EditorAction, type EditorState } from '../core/editor-state.ts'
-import { DEFAULT_WALL_SNAP, FINE_WALL_SNAP } from '../core/editor-walls.ts'
+import { COARSE_WALL_SNAP, FINE_WALL_SNAP } from '../core/editor-walls.ts'
 import { Badge, Button, Modal } from '../design/primitives.tsx'
 
 export interface EditTopBarProps {
@@ -207,9 +207,9 @@ export function EditTopBar({
           <Button size="sm" variant="ghost" aria-label="撤销" title="撤销 (Ctrl+Z)" disabled={!state.undo.length} onClick={() => dispatch({ type: 'undo' })}>↶</Button>
           <Button size="sm" variant="ghost" aria-label="重做" title="重做 (Ctrl+Shift+Z)" disabled={!state.redo.length} onClick={() => dispatch({ type: 'redo' })}>↷</Button>
           <span className="hw-tool-island__sep" aria-hidden />
-          <div style={snapPill} title={shiftHeld ? 'Shift 已按下：临时 0.5m' : '网格吸附（Shift 临时 0.5m）'}>
+          <div style={snapPill} title={shiftHeld ? 'Shift 已按下：临时 0.5m' : '网格吸附（按住 Shift 临时 0.5m）'}>
             <span className="hw-snap-label" style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-muted)', paddingInline: 6, whiteSpace: 'nowrap', flexShrink: 0 }}>吸附</span>
-            {([DEFAULT_WALL_SNAP, FINE_WALL_SNAP] as const).map(val => (
+            {([FINE_WALL_SNAP, COARSE_WALL_SNAP] as const).map(val => (
               <button key={val} type="button" className="hw-tab" aria-selected={snap === val}
                 style={{ height: 22, paddingInline: 8, fontSize: 'var(--text-xs)' }}
                 onClick={() => dispatch({ type: 'snap', snap: val })}>{val}m</button>

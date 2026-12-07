@@ -74,7 +74,7 @@ export function EditView({ api, store, publicationBase, publishedBlueprint, onEx
 
   const floor = bp.floors[0]
   const topology = useMemo(() => floodFillRooms(floor), [floor])
-  const rooms = useMemo(() => buildFloorplanRooms(floor, topology.roomCells), [floor, topology.roomCells])
+  const rooms = useMemo(() => buildFloorplanRooms(floor, topology.roomCells, topology.structuralHoleByCell), [floor, topology])
   const { pulse, focusOn, focusIssue } = useEditFocus(size, get, rooms, act, bump)
 
   const onBlockingErrors = useCallback((errors: ValidationIssue[]) => {
@@ -116,9 +116,9 @@ export function EditView({ api, store, publicationBase, publishedBlueprint, onEx
   const keyRef = useRef<(e: KeyboardEvent) => void>()
   keyRef.current = e => {
     if (e.defaultPrevented || isReadOnlyViewport() || document.querySelector('[role="dialog"], [role="listbox"]')) return
+    if (e.key === 'Shift') { sm('shift', true); return }
     const el = e.target
     if (el instanceof HTMLElement && (el.isContentEditable || el.closest('input, textarea, select, button, a[href], [role="combobox"], [role="switch"]'))) return
-    if (e.key === 'Shift') sm('shift', true)
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase()
     if (mod && (k === 'z' || k === 'y')) { e.preventDefault(); act({ type: k === 'y' || e.shiftKey ? 'redo' : 'undo' }); return }
     if (mod || e.altKey) return
@@ -167,10 +167,10 @@ export function EditView({ api, store, publicationBase, publishedBlueprint, onEx
     const c = canvasRef.current
     if (!c || w <= 0 || h <= 0) return
     renderEditScene(c, size, state, rooms, cursorWorld, entityPv, openingPv, wallDrag, snap, opts.edge,
-      dragRef.current?.mode === 'move-entity' ? null : handles, hovered, cornerInset)
+      dragRef.current?.mode === 'move-entity' ? null : handles, hovered, cornerInset, topology.structuralHoles)
     const ctx = c.getContext('2d')
     if (pulse && ctx) drawFocusPulse(ctx, floor, rooms, vp, pulse, Date.now())
-  }, [activeCat, cornerInset.left, cornerInset.right, cursor, floor, furn.rot, h, handles, hovered, mods.space, opts, pulse, rooms, size, snap, state, tick, vp, w])
+  }, [activeCat, cornerInset.left, cornerInset.right, cursor, floor, furn.rot, h, handles, hovered, mods.space, opts, pulse, rooms, size, snap, state, tick, topology.structuralHoles, vp, w])
 
   function placeCatalog(id: string, pt: Point, keep: boolean) {
     const res = placeCatalogItem(get().draft, id, pt, furn.rot); applyOutcome(res); if (!res.error && !keep) pf({ catId: null })

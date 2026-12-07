@@ -14,13 +14,23 @@ const COMPACT_CODE_POINT_BUDGET = 530
 const compactTypes = { hallway: '走廊', storage: '储藏室', guest_room: '客房', bathroom: '客卫', other: '其他' } as const
 
 const daylightPriority = { railing: 0, open_arch: 1, window: 2, floor_window: 3 } as const
-type Daylight = { faces: Map<Direction, keyof typeof daylightPriority>; ratio: number; units: number[] }
-function directDaylight(scene: Scene, room: Room, indoorCells: ReadonlySet<number>) {
+type Daylight = { faces: Map<Direction, keyof typeof daylightPriority>; ratio: number; units: number[]; lightwell: boolean }
+function directDaylight(scene: Scene, room: Room, indoorCells: ReadonlySet<number>, lightwellCells: ReadonlySet<number>) {
   const units: number[] = [], faces: Daylight['faces'] = new Map()
-  let outside = 0
+  let outside = 0, lightwell = false
   for (const key of room.edgeKeys) {
-    const [a, b] = edgeSides(key), cell = room.cellSet.has(a) ? a : b
-    if (indoorCells.has(a === cell ? b : a)) continue
+    const [a, b] = edgeSides(key), cell = room.cellSet.has(a) ? a : b, other = a === cell ? b : a
+    if (lightwellCells.has(other)) {
+      const edge = scene.edges.get(key)!, opening = scene.openings.get(key)
+      if (opening && (opening.kind === 'window' || opening.kind === 'floor_window')
+          || (edge.kind === 'railing' || edge.kind === 'glass_partition') && !opening) {
+        outside++
+        lightwell = true
+        units.push(key)
+      }
+      continue
+    }
+    if (indoorCells.has(other)) continue
     outside++
     const edge = scene.edges.get(key)!, opening = scene.openings.get(key)
     const kind = opening && (opening.kind === 'window' || opening.kind === 'floor_window' || opening.kind === 'open_arch') ? opening.kind :
@@ -31,11 +41,11 @@ function directDaylight(scene: Scene, room: Room, indoorCells: ReadonlySet<numbe
     if (!previous || daylightPriority[kind] > daylightPriority[previous]) faces.set(direction, kind)
     units.push(key)
   }
-  return { faces, outside, units }
+  return { faces, outside, units, lightwell }
 }
 
-function roomDaylight(scene: Scene, indoorCells: ReadonlySet<number>) {
-  const direct = new Map(scene.rooms.map(room => [room.id, directDaylight(scene, room, indoorCells)]))
+function roomDaylight(scene: Scene, indoorCells: ReadonlySet<number>, lightwellCells: ReadonlySet<number>) {
+  const direct = new Map(scene.rooms.map(room => [room.id, directDaylight(scene, room, indoorCells, lightwellCells)]))
   const cellToRoomId = new Map(Array.from(scene.cells, ([cell, room]) => [cell, room.id] as const))
   const illumination = new Map<string, Daylight>()
   for (const room of scene.rooms) {
@@ -47,7 +57,7 @@ function roomDaylight(scene: Scene, indoorCells: ReadonlySet<number>) {
       const [a, b] = edgeSides(key), cell = room.cellSet.has(a) ? a : b, other = a === cell ? b : a
       if (!indoorCells.has(other)) continue
       const neighborId = cellToRoomId.get(other)
-      if (!neighborId || neighborId === room.id || !direct.get(neighborId)!.faces.size) continue
+      if (!neighborId || neighborId === room.id || (!direct.get(neighborId)!.faces.size && !direct.get(neighborId)!.lightwell)) continue
       const direction = OPPOSITE[edgeFacing(key, cell)]
       if (faces.has(direction)) continue
       faces.set(direction, 'open_arch')
@@ -55,22 +65,27 @@ function roomDaylight(scene: Scene, indoorCells: ReadonlySet<number>) {
       borrowed++
     }
     const total = light.outside + borrowed
-    illumination.set(room.id, { faces, ratio: total ? units.length / total : 0, units })
+    illumination.set(room.id, { faces, ratio: total ? units.length / total : 0, units, lightwell: light.lightwell })
   }
   return { direct, illumination }
 }
 
 function lightLabel(light: Daylight): string {
-  const { faces } = light
-  if (!faces.size) return '无窗'
+  const { faces, lightwell } = light
+  if (!faces.size) return lightwell ? '天井采光' : '无窗'
+  let base: string | null = null
   for (const [a, b] of [['S', 'N'], ['E', 'W']] as const) {
-    if (faces.size === 2 && faces.get(a) === 'window' && faces.get(b) === 'window') return `${compass[a]}${compass[b]}双窗`
+    if (faces.size === 2 && faces.get(a) === 'window' && faces.get(b) === 'window') {
+      base = `${compass[a]}${compass[b]}双窗`
+      break
+    }
   }
-  return directions.flatMap(d => {
+  base ??= directions.flatMap(d => {
     const kind = faces.get(d)
     return !kind ? [] : [`${compass[d]}${kind === 'floor_window' ? '侧落地窗' : kind === 'railing' ? '侧栏杆采光' :
       kind === 'open_arch' ? '玻璃门' : '窗'}`]
   }).join('、')
+  return lightwell ? `${base}、天井采光` : base
 }
 
 function nextDoor(scene: Scene, walk: Walkable, room: Room): boolean {
@@ -139,10 +154,10 @@ function motions(scene: Scene, walk: Walkable, visible: Set<string>): string[] {
 }
 
 export function bakeL1(_houseName: string, scene: Scene, walk: Walkable, items: Items, index: Index, matrix: Matrix,
-  indoorCells: ReadonlySet<number>): string {
+  indoorCells: ReadonlySet<number>, lightwellCells: ReadonlySet<number> = new Set()): string {
   const hub = walk.main.roomId, depths = searchTopology(walk, hub, false), compact = scene.rooms.length > 10
   const list = [scene.roomById.get(hub)!, ...scene.rooms.filter(room => room.id !== hub)]
-  const { direct, illumination } = roomDaylight(scene, indoorCells)
+  const { direct, illumination } = roomDaylight(scene, indoorCells, lightwellCells)
   const visible = new Set<string>(), folded = new Map<string, number>(), highlights: Feature[] = []
   const lines: string[] = []
   for (const room of list) {

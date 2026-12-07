@@ -11,6 +11,12 @@ import { indexModularSurfaces, isModularSurfaceAccessory } from './modular-names
 import type { Scene } from './baker-scene.js'
 import { ENTRY_WEIGHT, type Entry, type Walkable } from './baker-walkable.js'
 
+export interface WallGeometry {
+  box: Box
+  exact?: Box[]
+  center: Point
+}
+
 export interface Item {
   id: string
   roomId: string
@@ -22,6 +28,7 @@ export interface Item {
   keys: number[]
   box: Box
   exact?: Box[]
+  wallAnchor?: WallGeometry
   center: Point
   sort: number[]
   rotation: Rotation
@@ -75,12 +82,21 @@ export function mergeModularGroups(items: Item[], reserved = new Set(items.map(i
   for (const cluster of resolveModularClusters(inputs, blockedEdgeKeys)) {
     const members = cluster.members.map(m => originals.get(m.id)!)
     const primaries = members.filter(m => m.modularRole === 'primary')
+    const mixed = members.some(m => m.modularRole === 'accessory')
     const item = members[0]!
     const keys = members.flatMap(member => member.keys).sort((a, b) => a - b)
     const box = boxOf(keys.map(keyCell), true), w = box.right - box.left, h = box.bottom - box.top
     const rectangle = keys.length === w * h
+    let wallAnchor: WallGeometry | undefined
+    if (mixed) {
+      const pKeys = primaries.flatMap(member => member.keys).sort((a, b) => a - b)
+      const pBox = boxOf(pKeys.map(keyCell), true)
+      const pRect = pKeys.length === (pBox.right - pBox.left) * (pBox.bottom - pBox.top)
+      wallAnchor = { box: pBox, exact: pRect ? [pBox] : pKeys.map(cellBox), center: avg(pKeys.map(key => boxCenter(cellBox(key)))) }
+    }
     const { baseName, bakedName: name } = formatModularGroupNames(cluster.members, cluster.links)
     const group: Item = { ...item, name, display: name, baseName, box, keys, exact: rectangle ? [box] : keys.map(cellBox),
+      ...(wallAnchor && { wallAnchor }),
       sort: [item.sort[0]!, item.sort[1]!], center: avg(keys.map(key => boxCenter(cellBox(key)))), members,
       rotation: mode(primaries.map(member => member.rotation)), viewFacing: mode(primaries.map(member => member.viewFacing)),
       salience: Math.max(...members.map(member => member.salience)), tags: [...new Set(members.flatMap(member => member.tags))],

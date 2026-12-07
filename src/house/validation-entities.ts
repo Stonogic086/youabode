@@ -43,7 +43,10 @@ export function floorGeometryIssues(entity: Entity, cells: Point[], topology: Fl
     add('invalid_floor_footprint', '落地家具须有有效坐标与占地')
     return issues
   }
-  if (cells.some(p => !topology.roomIdByCell.has(cellKey(p)))) add('floor_entity_outdoors', '落地家具不可超出室内范围')
+  if (cells.some(p => !topology.roomIdByCell.has(cellKey(p)))) {
+    const trulyOutdoors = cells.some(p => !topology.regionByCell.has(cellKey(p)))
+    add('floor_entity_outdoors', trulyOutdoors ? '落地家具不可超出室内范围' : '落地家具不可放在立柱或天井内')
+  }
   else if (cells.some(p => topology.roomIdByCell.get(cellKey(p)) !== entity.parentId)) {
     add('floor_entity_wrong_room', '落地家具须完全位于其所属房间')
   }

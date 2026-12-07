@@ -64,7 +64,11 @@ export function bakeHouse(blueprint: Blueprint, bakedAt = formatLocalIso(Date.no
   }
   const houseName = sanitizePromptText(normalized.meta.houseName)
   const indoor = new Set(topology.regions.flatMap(region => region.cells.map(cellKey)))
-  const l1StaticPrompt = bakeL1(houseName, scene, walk, items, { ...index, anchorsByRoom, entryItems }, paths.shortestPathEntryMatrix, indoor)
+  const lightwellCells = new Set(
+    topology.structuralHoles.filter(hole => hole.kind === 'lightwell').flatMap(hole => hole.cells.map(cellKey)),
+  )
+  const l1StaticPrompt = bakeL1(houseName, scene, walk, items,
+    { ...index, anchorsByRoom, entryItems }, paths.shortestPathEntryMatrix, indoor, lightwellCells)
   const diffFingerprint = buildDiffFingerprint(houseName, scene, walk, { ...index, ...paths, blockedAnchors })
   return { schemaVersion: HOUSE_SCHEMA_VERSION, sourceBlueprintId: normalized.blueprintId, sourceRevision: normalized.revision, bakedAt,
     mainEntranceRoomId: walk.main.roomId, l1StaticPrompt, rooms, roomCells: topology.roomCells,

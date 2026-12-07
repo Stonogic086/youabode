@@ -37,9 +37,9 @@ function renameHouse(blueprint: Blueprint, houseName: string): Blueprint {
 afterEach(() => vi.useRealTimers())
 
 describe('House B1c wall editing', () => {
-  it('locks orthogonally and snaps to 1m, with optional half-meter refinement', () => {
-    expect(snapWallDrag({ x: 5.1, y: 3.1 }, { x: 0.6, y: 2.75 })).toEqual(wall('h', 0, 4, 6))
-    expect(snapWallDrag({ x: 5.1, y: 3.1 }, { x: 0.6, y: 2.75 }, 0.5)).toEqual(wall('h', 1, 3, 4))
+  it('locks orthogonally and snaps to 0.5m by default, with optional 1m coarse snap', () => {
+    expect(snapWallDrag({ x: 5.1, y: 3.1 }, { x: 0.6, y: 2.75 })).toEqual(wall('h', 1, 3, 4))
+    expect(snapWallDrag({ x: 5.1, y: 3.1 }, { x: 0.6, y: 2.75 }, 1)).toEqual(wall('h', 0, 4, 6))
     expect(snapWallDrag({ x: 3, y: 6 }, { x: 3, y: 1 }, 0.5)).toEqual(wall('v', 3, 1, 5))
     expect(snapWallDrag({ x: 0.1, y: 0 }, { x: 0.4, y: 0 })).toBeNull()
   })

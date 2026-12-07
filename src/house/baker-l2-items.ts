@@ -3,7 +3,7 @@ import {
   boxOf, cellBox, compareId, dot, edgeBox, edgeFacing, edgeMidpoint, edgeSides, keyCell,
   move, OPPOSITE, RIGHT, shapeDistance, VECTOR, type Box, type Direction, type Point,
 } from './baker-grid.js'
-import { localWidth, rayDistance, type BoundaryEdge, type Topology, type WallNode } from './baker-l2-topology.js'
+import { rayDistance, type BoundaryEdge, type Topology, type WallNode } from './baker-l2-topology.js'
 import { facingOrder, type Zone } from './baker-l2-visibility.js'
 import { unitsCenter, type Index, type Item, type Items } from './baker-prepass.js'
 import type { Room, Scene } from './baker-scene.js'
@@ -29,6 +29,7 @@ export interface Thing {
   feature?: Feature
   outer?: BoundaryEdge
   inner?: { wall: WallNode; normal: Direction }
+  wallDistance?: number
   corner?: boolean
   near?: Item[]
   position?: string
@@ -81,63 +82,109 @@ function boundaryRuns(topology: Topology): Run[] {
 const overlap = (a: Box, b: Box, normal: Direction): number => normal === 'E' || normal === 'W' ?
   Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) :
   Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))
-const dist = (item: Item, box: Box) => shapeDistance(item.box, box, item.exact)
-const contact = (item: Item, box: Box, normal: Direction) => item.exact ?
-  item.exact.reduce((sum, part) => sum + (shapeDistance(part, box) === 0 ? overlap(part, box, normal) : 0), 0) : overlap(item.box, box, normal)
+type WallGeom = Pick<Item, 'box' | 'exact' | 'center'>
+const wallGeom = (item: Item): WallGeom => item.wallAnchor ?? item
+const dist = (geom: WallGeom, box: Box) => shapeDistance(geom.box, box, geom.exact)
+const contact = (geom: WallGeom, box: Box, normal: Direction) => geom.exact ?
+  geom.exact.reduce((sum, part) => sum + (shapeDistance(part, box) === 0 ? overlap(part, box, normal) : 0), 0) :
+  (shapeDistance(geom.box, box) === 0 ? overlap(geom.box, box, normal) : 0)
+const projectedSpan = (geom: WallGeom, box: Box, normal: Direction, d: number) =>
+  d === 0 ? contact(geom, box, normal) : overlap(geom.box, box, normal)
+const isPhysicalWall = (edges: Scene['edges'], key: number): boolean => {
+  const kind = edges.get(key)?.kind
+  return kind !== undefined && kind !== 'virtual_divider'
+}
+const physicalContact = (geom: WallGeom, run: Run, edges: Scene['edges']): number =>
+  run.units.reduce((sum, unit) => sum + (isPhysicalWall(edges, unit.key) ? contact(geom, edgeBox(unit.key), run.normal) : 0), 0)
+const NEAR_WALL_MIN_OPPOSITE_GAP = 3
 
-function chooseOuter(item: Item, runs: Run[], topology: Topology) {
-  let best: Run | undefined, distance = Infinity, span = -1, index = -1
-  for (let i = 0; i < runs.length; i++) {
-    const run = runs[i]!, d = dist(item, run.box)
-    if (d > distance) continue
-    const o = contact(item, run.box, run.normal)
-    if (d < distance || o > span) {
-      best = run
-      distance = d
-      span = o
-      index = i
-    }
-  }
-  const run = best!, normal = run.normal
-  const boundary = run.units.reduce((chosen, unit) => {
-    const a = dist(item, edgeBox(unit.key)), b = dist(item, edgeBox(chosen.key))
-    return a < b || a === b && Math.abs(dot(unit.from, VECTOR[RIGHT[normal]]) - dot(item.center, VECTOR[RIGHT[normal]])) <
-      Math.abs(dot(chosen.from, VECTOR[RIGHT[normal]]) - dot(item.center, VECTOR[RIGHT[normal]])) ? unit : chosen
+function oppositeGap(geom: WallGeom, normal: Direction, physical: ReadonlySet<number>): number {
+  const farHalf = normal === 'E' ? geom.box.right - geom.center.x : normal === 'W' ? geom.center.x - geom.box.left :
+    normal === 'S' ? geom.box.bottom - geom.center.y : geom.center.y - geom.box.top
+  return rayDistance(geom.center, normal, physical) - farHalf
+}
+
+function chooseOuter(item: Item, runs: Run[], topology: Topology, edges: Scene['edges']) {
+  const geom = wallGeom(item)
+  let best: Run | undefined, distance = Infinity, span = -1, bestPhysical = false, index = -1
+  let bestNear: { run: Run; boundary: BoundaryEdge; distance: number; span: number; tied: boolean } | undefined
+  const pickUnit = (units: BoundaryEdge[], normal: Direction) => units.reduce((chosen, unit) => {
+    const a = dist(geom, edgeBox(unit.key)), b = dist(geom, edgeBox(chosen.key))
+    return a < b || a === b && Math.abs(dot(unit.from, VECTOR[RIGHT[normal]]) - dot(geom.center, VECTOR[RIGHT[normal]])) <
+      Math.abs(dot(chosen.from, VECTOR[RIGHT[normal]]) - dot(geom.center, VECTOR[RIGHT[normal]])) ? unit : chosen
   })
-  let corner = false
-  if (distance === 0) {
-    for (const side of [-1, 1]) {
-      const other = runs[(index + side + runs.length) % runs.length]!
-      const convex = side === 1 ? RIGHT[run.units[0]!.tangent] === other.units[0]!.tangent :
-        RIGHT[other.units[0]!.tangent] === run.units[0]!.tangent
-      if (!convex) continue
-      const d2 = dist(item, other.box)
-      if (d2 > 1) continue
-      const outward = OPPOSITE[other.normal], opposite = rayDistance(item.center, other.normal, topology.outerKeys)
-      const half = outward === 'E' ? item.box.right - item.center.x : outward === 'W' ? item.center.x - item.box.left :
-        outward === 'S' ? item.box.bottom - item.center.y : item.center.y - item.box.top
-      if (d2 < opposite - half) corner = true
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i]!, d = dist(geom, run.box)
+    if (d === 0) {
+      const o = contact(geom, run.box, run.normal)
+      if (o <= 0) continue
+      const phys = physicalContact(geom, run, edges) > 0
+      if (distance > 0 || o > span || (o === span && phys && !bestPhysical)) {
+        best = run
+        distance = 0
+        span = o
+        bestPhysical = phys
+        index = i
+      }
+      continue
+    }
+    if (distance === 0 || d > 1) continue
+    const physicalUnits = run.units.filter(unit => isPhysicalWall(edges, unit.key))
+    if (!physicalUnits.length) continue
+    let pd = Infinity
+    for (const unit of physicalUnits) pd = Math.min(pd, dist(geom, edgeBox(unit.key)))
+    if (pd > 1) continue
+    const facingUnits = physicalUnits.filter(unit => dist(geom, edgeBox(unit.key)) === pd && overlap(geom.box, edgeBox(unit.key), run.normal) > 0)
+    if (!facingUnits.length) continue
+    const po = facingUnits.reduce((sum, unit) => sum + overlap(geom.box, edgeBox(unit.key), run.normal), 0)
+    if (oppositeGap(geom, run.normal, topology.physical) < NEAR_WALL_MIN_OPPOSITE_GAP) continue
+    const boundary = pickUnit(facingUnits, run.normal)
+    if (!bestNear || pd < bestNear.distance || pd === bestNear.distance && po > bestNear.span) {
+      bestNear = { run, boundary, distance: pd, span: po, tied: false }
+    } else if (pd === bestNear.distance && po === bestNear.span && run.normal !== bestNear.run.normal) {
+      bestNear.tied = true
     }
   }
-  return { boundary, distance, span, corner }
+  if (distance === 0 && best) {
+    const boundary = pickUnit(best.units, best.normal)
+    let corner = false
+    if (bestPhysical) {
+      for (const side of [-1, 1]) {
+        const other = runs[(index + side + runs.length) % runs.length]!
+        const convex = side === 1 ? RIGHT[best.units[0]!.tangent] === other.units[0]!.tangent :
+          RIGHT[other.units[0]!.tangent] === best.units[0]!.tangent
+        if (!convex || physicalContact(geom, other, edges) <= 0) continue
+        if (oppositeGap(geom, other.normal, topology.outerKeys) > 0) corner = true
+      }
+    }
+    return { boundary, distance: 0, span, physical: bestPhysical, corner, tied: false }
+  }
+  if (bestNear && !bestNear.tied) {
+    return { boundary: bestNear.boundary, distance: bestNear.distance, span: bestNear.span, physical: true, corner: false, tied: false }
+  }
+  return { boundary: undefined, distance: Infinity, span: 0, physical: false, corner: false, tied: Boolean(bestNear?.tied) }
 }
 
 function chooseInner(item: Item, topology: Topology, facing: Direction) {
+  const geom = wallGeom(item)
   let best: { wall: WallNode; normal: Direction } | undefined, distance = Infinity, span = -1
   const priority = facingOrder(facing)
   for (const wall of topology.structures) {
     const spans = new Map<Direction, { distance: number; span: number }>()
     for (const key of wall.units) {
-      const box = edgeBox(key), d = dist(item, box), point = edgeMidpoint(key)
+      const box = edgeBox(key), d = dist(geom, box), point = edgeMidpoint(key)
       if (d > 1) continue
-      const direction = (key & 1) ? (item.center.x >= point.x ? 'E' : 'W') : (item.center.y >= point.y ? 'S' : 'N')
-      const o = contact(item, box, direction), prev = spans.get(direction)
+      const direction = (key & 1) ? (geom.center.x >= point.x ? 'E' : 'W') : (geom.center.y >= point.y ? 'S' : 'N')
+      const o = projectedSpan(geom, box, direction, d)
+      if (o <= 0) continue
+      const prev = spans.get(direction)
       if (!prev || prev.distance > d) spans.set(direction, { distance: d, span: o })
       else if (prev.distance === d) prev.span += o
     }
     for (const normal of priority) {
       const hit = spans.get(normal)
       if (!hit) continue
+      if (hit.distance > 0 && oppositeGap(geom, normal, topology.physical) < NEAR_WALL_MIN_OPPOSITE_GAP) continue
       if (hit.distance < distance || hit.distance === distance && (hit.span > span || hit.span === span &&
           priority.indexOf(normal) < priority.indexOf(best!.normal))) {
         best = { wall, normal }
@@ -174,7 +221,7 @@ export function zonePosition(p: Point, zone: Zone, multiple: boolean, box = boxO
   return y + x
 }
 
-export function assignThings(room: Room, topology: Topology, features: Feature[], collection: Items,
+export function assignThings(scene: Scene, room: Room, topology: Topology, features: Feature[], collection: Items,
   index: Index, zones: Zone[], assigned: Int16Array, entry: Entry | null) {
   const byZone = zones.map(() => [] as Thing[])
   const byId = new Map<string, Thing>()
@@ -190,16 +237,27 @@ export function assignThings(room: Room, topology: Topology, features: Feature[]
       const wall = item.wallUnits.map(key => topology.wallByEdge.get(key)).find(Boolean)
       if (!thing.outer && wall) thing.inner = { wall, normal: item.wallFacing! }
     } else {
-      const outer = chooseOuter(item, runs, topology), inner = chooseInner(item, topology, zone.facing)
-      thing.corner = outer.corner
-      if (outer.distance === 0 && (inner.distance > 0 || outer.span >= inner.span) ||
-          outer.distance > 0 && outer.distance <= 1 && outer.distance <= inner.distance &&
-          localWidth(item.center, outer.boundary.normal, topology.physical) > 4) thing.outer = outer.boundary
-      else if (inner.best && (inner.distance === 0 || localWidth(item.center, inner.best.normal, topology.physical) > 4)) thing.inner = inner.best
+      const outer = chooseOuter(item, runs, topology, scene.edges), inner = chooseInner(item, topology, zone.facing)
+      const geom = wallGeom(item)
+      thing.corner = outer.corner || Boolean(
+        outer.boundary && outer.distance === 0 && outer.physical && inner.best && inner.distance === 0 &&
+        outer.boundary.normal !== inner.best.normal && outer.boundary.normal !== OPPOSITE[inner.best.normal] &&
+        oppositeGap(geom, outer.boundary.normal, topology.physical) > 0 &&
+        oppositeGap(geom, inner.best.normal, topology.physical) > 0,
+      )
+      if (outer.boundary && (outer.distance === 0 && (inner.distance > 0 || outer.span >= inner.span) ||
+          outer.distance > 0 && outer.distance <= inner.distance)) {
+        thing.outer = outer.boundary
+        thing.wallDistance = outer.distance
+      } else if (inner.best && !outer.tied && (inner.distance === 0 || inner.distance < outer.distance)) {
+        thing.inner = inner.best
+        thing.wallDistance = inner.distance
+      }
       if (entry && item.attachment?.entry && item.attachment.id === entry.id) {
         thing.outer = entryOnOuter
         thing.inner = undefined
-        if (!entryOnOuter) thing.position = '进门正前方'
+        if (entryOnOuter) thing.wallDistance = 0
+        else thing.position = '进门正前方'
       }
     }
     return thing
