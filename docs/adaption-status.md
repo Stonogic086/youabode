@@ -2,7 +2,7 @@
 
 本页汇总「筑由（youabode）」在各类机器人框架与聊天桥接插件上的真实适配进度，便于**普通用户查能不能直接装**、**开发者认领未适配平台**，也便于 **AI 编程助手快速判断当前平台该走现成插件还是按 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 现场接线**。
 
-> **最新改动(26-12-06)**：AstrBot `v4.29.1` 与 `qq_official` 已完成 `L0 + Cmd + Move + L2` 实测，宿主源码零改动。
+> **最新改动(26-12-08)**：AstrBot 插件 `youabode_astrbot v0.1.4` 与主仓 `v0.2.3` 已落地[开箱即用适配标准](./turnkey-adaption-standard.md)（含托管版本检测、平滑切换与自动回滚），兼容 `youabode >=0.2.0, <0.3.0`。
 > 欢迎在 [Issue](https://github.com/Stonogic086/youabode/issues) 或 PR 登记其他平台的实测。
 
 ---
@@ -58,7 +58,7 @@
 
 | 平台 / 桥接插件 | 状态 | 目标版本 | 适配形态与宿主改动 | 核心能力 (`L0` / `Cmd` / `Move` / `L2`) | 可选扩展 | 仓库 / Issue | 最后验证 |
 |---|---|---|---|---|---|---|---|
-| **AstrBot** | ![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534) | AstrBot `>= 4.26.1`<br>Node.js `>= 22.19 / >= 24.0`<br>youabode `>=0.2.0, <0.3.0` | 独立 Star 插件（Python），`0 宿主改动` | ✅ / ✅ / ✅ / ✅ | `面板嵌入` | [youabode_astrbot](https://github.com/Stonogic086/youabode_astrbot) | 2026-12-06 |
+| **AstrBot** | ![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534) | AstrBot `>= 4.26.1`<br>插件 `v0.1.4`<br>Node.js `>= 22.19 / >= 24.0`<br>youabode `>=0.2.0, <0.3.0` | 独立 Star 插件（Python），`0 宿主改动` | ✅ / ✅ / ✅ / ✅ | `面板嵌入` | [youabode_astrbot](https://github.com/Stonogic086/youabode_astrbot) | 2026-12-08 |
 
 ### 优先关注队列（尚未登记实测，欢迎认领）
 
@@ -84,20 +84,20 @@
 
 ### AstrBot（`youabode_astrbot`）
 
-- **目标版本**：AstrBot `>= 4.26.1` / Node.js `^22.19.0 || >=24.0.0` / youabode `>=0.2.0, <0.3.0`
-- **适配形态**：独立 Star 插件（Python，纯 HTTP 调 Sidecar）
+- **目标版本**：AstrBot `>= 4.26.1` / 插件 `youabode_astrbot v0.1.4` / Node.js `^22.19.0 || >=24.0.0` / youabode `>=0.2.0, <0.3.0`（完整侧栏更新界面需 `>=0.2.3`，旧版自动展示精简升级条）
+- **适配形态**：独立 Star 插件（Python，纯 HTTP 调 Sidecar；支持默认内置托管与显式外接双模式，遵循[开箱即用适配标准](./turnkey-adaption-standard.md)）
 - **当前状态**：![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534)
 - **能力实测**：`L0` ✅（`snapshot`） | `Cmd` ✅ | `Move` ✅ | `L2` ✅ | 可选扩展：`面板嵌入`
 - **宿主改动**：`0 宿主改动`
-- **最后验证**：2026-12-06（Node 24 + Python 3.12，QQ 官方 Bot 私聊与 AstrBot WebUI）。
+- **最后验证**：2026-12-08（AstrBot `v4.29.1` + `youabode_astrbot v0.1.4` + `youabode v0.2.3`，Node 24 + Python 3.12；QQ 官方 Bot 私聊、AstrBot 侧栏 WebUI 及托管更新/回滚与离线诊断链路验收通过）。
 - **QQ 验收**：通过QQ官方机器人（Websocket）的机器人接口验证实测，睡眠免打扰静默代收、自然醒补发、`/强制唤醒` 当轮模型回复、`/new` 切换后的房屋快照与旧批撤销通过。强制唤醒沿用 AstrBot 分段。QQ 未确认投递时，代收留待下一条新来信。
-- **侧栏验收**：在实际管理面板打开总览、装修与作息。草稿保存、户型发布、作息写入和跨页实时更新在独立测试房屋验证。侧栏需要支持插件页面的宿主和带嵌入入口的 Sidecar 构建。
+- **侧栏验收**：在实际管理面板打开总览、装修、作息与设置（命令别名、实时日志与更新管理）。草稿保存、户型发布、作息写入、跨页实时更新、托管版新版本检测/平滑切换/失败回滚、详细追踪开关同步以及主仓离线时的诊断日志导出与重试恢复均已验证。侧栏需要支持插件页面的宿主和带嵌入入口的 Sidecar 构建。
 - **已知限制与避坑**：
   1. 若宿主 `cmd_config.json` 启用了 `plugin_set` 插件白名单，必须将 `youabode_astrbot` 加入白名单（或设为 `["*"]`），否则 `WakingCheckStage` 会跳过插件的全部命令与 `on_llm_request` 钩子；
   2. 宿主启用 `wake_prefix: ["/"]` 时 `event.message_str` 会剥离前缀 `/`，需基于 `event.get_messages()` 原始消息段判定精确 `/状态` 与 `shape`；
   3. `qq_official` 适配器在 C2C 私聊场景会自动前置合成 `@qq_official` 段，判 `shape` 时需忽略该合成段，同时保留 `Reply`/`Image`/`Video`/`Record`/`File` 的 `other` 判定；
   4. 群聊发送经过自动测试，群聊真机和其他适配器的 L2 待验证。分段补发中途失败时，下一轮可能重复已送达的段落。
-- **安装 / 接线入口**：可在Astrbot插件市场搜索「筑由」安装。
+- **安装 / 接线入口**：可在 AstrBot 插件市场搜索「筑由」安装。
 
 ---
 
