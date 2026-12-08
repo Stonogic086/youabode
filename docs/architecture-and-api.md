@@ -116,8 +116,9 @@ import { HouseSettingsSchema, resolveHouseSettings, HOUSE_DEFAULT_TEMPLATES } fr
 ```
 
 - 仅 `import` 不监听端口、不写磁盘。需要 HTTP + WebUI 时调用 `await createHouseSidecar({ dataDir, token })`，停机调用 `await sidecar.close()`；如需将控制台 HTTP 服务与 `HouseCore` 解耦隔离，可调用 `createHouseConsoleServer(core, options)`；子路径 `youabode/settings` 导出配置校验、默认模板等前端/宿主共用辅助。
-- **前端控制台嵌入（`house-web/app.js`）**：导出平台无关的 `mountHouseConsole(container, transport)`（`transport` 可注入宿主代理的 `fetch`、`eventSource` 及可选 `adapterLogs` 日志桥接，返回卸载函数），允许带管理后台的宿主直接嵌入总览、装修、作息与设置（命令别名/实时日志）视图，并与独立控制台读写同一份房屋数据；接入 `adapterLogs` 后可在「设置 → 日志」中与主仓日志按时间混排展示及一键导出（主仓离线时亦可降级查看并导出适配层日志）。
+- **前端控制台嵌入（`house-web/app.js`）**：导出平台无关的 `mountHouseConsole(container, transport)`（`transport` 可注入宿主代理的 `fetch`、`eventSource` 及可选 `adapterLogs` 日志桥接、`sidecarUpdate` 托管更新桥接，返回卸载函数），允许带管理后台的宿主直接嵌入总览、装修、作息与设置（命令别名/日志与更新）视图，并与独立控制台读写同一份房屋数据；接入 `adapterLogs` 后可在「设置 → 日志与更新」中与主仓日志按时间混排展示及一键导出（主仓离线时亦可降级查看并导出适配层日志）。
   - **`transport.adapterLogs` 最小契约**：`fetchRecent(): Promise<{ adapterName: string; adapterVersion: string; hostMode: 'managed' | 'external'; entries: HouseLogEntry[] }>`，可选 `subscribe?(onEntry: (entry: HouseLogEntry) => void): () => void`（返回取消订阅函数）；每条 `HouseLogEntry` 结构为 `{ ts: number, level: 'debug' | 'info' | 'warn' | 'error', source: 'core' | 'adapter', module: string, msg: string, req?: string, scope?: string, meta?: Record<string, string | number | boolean> }`（适配层传入 `source: 'adapter'`，同样须遵守零聊天正文、零密钥脱敏约束）。
+  - **`transport.sidecarUpdate` 最小契约（Managed 宿主可选）**：`getStatus()`、`check({ requestId })`、`apply({ candidateId, requestId })`、`dismiss({ candidateId })`、`ignoreVersion({ candidateId })`，可选 `recover?({ requestId })` 与 `subscribe?(onChange)`；`mode: 'managed'` 时控制台自动渲染「设置 → 日志与更新」首行及新版本三态弹窗（「我知道了」/「更新」/「此版本不再提示」），`mode: 'external'`、独立控制台或旧适配器自动隐藏更新入口，零宿主下载器耦合。
 - L2 深度宿主可通过 `sidecar.core` 或独占目录的 `new HouseCore({ dataDir })`（自行 `start()`/`stop()`）接入原生能力：
   - `core.subscribe(listener)`：订阅 `dnd.ended`（触发代收补发）、`schedule.switched`、`state.mutated`、`blueprint.saved`；
   - `core.triggerForceWake(sessionId, callerName)`：执行 `/强制唤醒` 并开启临时唤醒窗口；

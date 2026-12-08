@@ -1,4 +1,4 @@
-/* Settings page (通用 / 日志). Tokens only — no literal colours. */
+/* Settings page (通用 / 日志与更新). Tokens only — no literal colours. */
 
 .hw-settings {
   position: absolute; inset: 0; display: flex; justify-content: center;
@@ -24,6 +24,22 @@
 .hw-stream-pill--reconnecting { background: var(--status-warn-bg); color: var(--status-warn); }
 .hw-stream-pill--core_offline { background: var(--status-danger-bg); color: var(--status-danger); }
 @keyframes hw-stream-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+/* Update row & modal */
+.hw-update-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-md);
+  background: var(--paper-sunken); border: 1px solid var(--hairline);
+}
+.hw-update-row__info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 280px; }
+.hw-update-row__title { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; font-size: var(--text-md); color: var(--ink-primary); }
+.hw-update-row__meta { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.hw-update-row__feedback { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.hw-update-progress { width: min(320px, 100%); height: 6px; border-radius: var(--radius-pill); background: var(--hairline); overflow: hidden; }
+.hw-update-progress__bar { height: 100%; border-radius: var(--radius-pill); background: var(--accent); transition: width 160ms var(--ease-out); }
+.hw-update-modal__body { display: flex; flex-direction: column; gap: var(--space-3); }
+.hw-update-modal__versions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; font-size: var(--text-sm); color: var(--ink-muted); }
+.hw-update-modal__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; flex-wrap: wrap; }
 
 /* Filter toolbar */
 .hw-filter-group { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--paper-sunken); border: 1px solid var(--hairline); }

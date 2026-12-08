@@ -23,8 +23,11 @@ import { L1PromptModal } from './views/LiveDebugPopover.tsx'
 import { LiveView } from './views/LiveView.tsx'
 import { ScheduleView, type ScheduleDraft } from './views/ScheduleView.tsx'
 import type { AdapterLogTransport } from './core/log-protocol.ts'
+import type { SidecarUpdateTransport } from './core/sidecar-update.ts'
 import { useSettingsLogs } from './core/use-settings-logs.ts'
+import { useSidecarUpdate } from './core/use-sidecar-update.ts'
 import { SettingsView, type CommandAliases } from './views/SettingsView.tsx'
+import { SidecarUpdateModal } from './views/SidecarUpdateSection.tsx'
 
 const STYLE_ID = 'hw-design-styles'
 
@@ -72,6 +75,7 @@ function CenterCard(props: ComponentProps<typeof EmptyStateCard>) {
 
 export type HouseConsoleTransport = Pick<HouseApiClientOptions, 'fetch' | 'eventSource'> & {
   adapterLogs?: AdapterLogTransport
+  sidecarUpdate?: SidecarUpdateTransport
 }
 
 function App({ transport }: { transport: HouseConsoleTransport }) {
@@ -96,6 +100,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
   }, [])
 
   const bootstrappedRef = useRef(false)
+  const bootSeqRef = useRef(0)
   const editingRef = useRef(false)
   editingRef.current = editDraft !== null
 
@@ -114,7 +119,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
     },
   }), [transport])
 
-  const coreOffline = !!transport.adapterLogs && !!bootError && authMode !== 'page'
+  const coreOffline = (!!transport.adapterLogs || !!transport.sidecarUpdate) && !!bootError && authMode !== 'page'
   const offlineSettings = coreOffline && !bootstrap
   const { props: logProps, onCoreEntry } = useSettingsLogs(api, transport.adapterLogs, tab === 'settings' || offlineSettings,
     coreOffline, connState, saveBlob)
@@ -141,14 +146,17 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
   }
 
   const loadBootstrap = useCallback(async () => {
+    const seq = ++bootSeqRef.current
     try {
       const data = await api.bootstrap()
+      if (seq !== bootSeqRef.current) return true
       bootstrappedRef.current = true
       setBootstrap(data)
       setBootError(null)
       setAuthMode('unlocked')
       return true
     } catch (err) {
+      if (seq !== bootSeqRef.current) return false
       if (err instanceof HouseApiError && err.status === 401) {
         if (!bootstrappedRef.current) setAuthMode('page')
       } else setBootError(err instanceof Error ? err.message : '加载房屋数据失败')
@@ -157,6 +165,10 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
   }, [api])
 
   useEffect(() => { void loadBootstrap() }, [loadBootstrap])
+  const update = useSidecarUpdate(transport.sidecarUpdate, {
+    suppressed: authMode !== 'unlocked' || reauthOpen || editDraft !== null || scheduleDraft !== null || offlineSettings,
+    onNotify: notify, onRecovered: () => { void loadBootstrap() },
+  })
   useEffect(() => {
     if (!coreOffline) return
     if (offlineSettings) setTab('settings')
@@ -267,6 +279,8 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
   if (authMode === 'page') {
     return (
       <div className="hw-root">
+        <SidecarUpdateModal {...update.modalProps} />
+
         <AuthGate mode="page" onVerify={passcode => api.verifyPasscode(passcode)} onUnlocked={() => { void loadBootstrap() }} />
       </div>
     )
@@ -277,7 +291,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
       <div className="hw-root">
         <main className="hw-stage">
           <ToastBanner toasts={toasts} onDismiss={id => setToasts(prev => prev.filter(t => t.id !== id))} />
-          <SettingsView {...logProps} isMobile={isMobile} onNotify={notify} />
+          <SettingsView {...logProps} update={update.rowProps} isMobile={isMobile} onNotify={notify} />
         </main>
       </div>
     )
@@ -382,7 +396,7 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
                 />
               )
             ) : tab === 'settings' ? (
-              <SettingsView {...logProps} isMobile={isMobile} hasTopBanner={!bootstrap.hostMeta.houseModuleEnabled} onNotify={notify}
+              <SettingsView {...logProps} update={update.rowProps} isMobile={isMobile} hasTopBanner={!bootstrap.hostMeta.houseModuleEnabled} onNotify={notify}
                 commandsEditable={!!commands && !coreOffline && connState !== 'locked'} commands={commands} onSaveCommands={saveCommands} />
             ) : !bootstrap.hasPublishedBlueprint ? (
               <CenterCard
@@ -401,6 +415,8 @@ function App({ transport }: { transport: HouseConsoleTransport }) {
 
         <L1PromptModal open={l1Open} text={bootstrap.bakedHouse?.l1StaticPrompt ?? ''} onClose={() => setL1Open(false)}
           onSave={isMobile ? undefined : text => handleSaveBakedPrompts({ kind: 'l1', text })} />
+
+        <SidecarUpdateModal {...update.modalProps} />
 
         <AuthGate
           mode="modal"

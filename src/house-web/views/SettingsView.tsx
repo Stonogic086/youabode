@@ -7,6 +7,7 @@ import { Switch, TextField } from '../design/controls.tsx'
 import { Button, Chip, EmptyStateCard, SegmentedTabs } from '../design/primitives.tsx'
 import type { ToastItem } from '../design/primitives.tsx'
 import type { HouseLogEntry } from '../core/log-protocol.ts'
+import { SidecarUpdateRow, type SidecarUpdateRowProps } from './SidecarUpdateSection.tsx'
 export type { HouseLogEntry } from '../core/log-protocol.ts'
 export { DEFAULT_COMMAND_ALIASES, type CommandAliases } from '../../house/command-aliases.ts'
 
@@ -32,6 +33,8 @@ export interface SettingsViewProps {
   onDownloadDiagnostics: () => Promise<void>
   /** Resolve after the server accepted the switch (parent then updates debugEnabled); reject to show the failure toast. */
   onToggleDebug: (next: boolean) => Promise<void>
+  // 更新（Managed 宿主可选注入；独立与 external 模式不传）
+  update?: SidecarUpdateRowProps | null
   // 通用
   /** Phase 1 passes false (form preview + notice); Phase 2 flips to true with zero layout change. */
   commandsEditable?: boolean
@@ -193,7 +196,13 @@ function LogsPanel(props: SettingsViewProps) {
   }
 
   return (
-    <section className="hw-card-paper hw-settings__panel" aria-label="日志">
+    <section className="hw-card-paper hw-settings__panel" aria-label="日志与更新">
+      {props.update && (
+        <>
+          <SidecarUpdateRow {...props.update} />
+          <div className="hw-settings__divider" />
+        </>
+      )}
       <div className="hw-settings__row hw-settings__row--split">
         <p className="hw-settings__subtitle">{T.subtitle}</p>
         <span className={`hw-stream-pill hw-stream-pill--${streamState}`} role="status">
@@ -306,7 +315,7 @@ export function SettingsView(props: SettingsViewProps) {
       <div className="hw-settings__column">
         <div className="hw-settings__head">
           <SegmentedTabs ariaLabel="设置分区" value={tab} onChange={setTab}
-            tabs={[{ key: 'general', label: '通用' }, { key: 'logs', label: '日志' }]} />
+            tabs={[{ key: 'general', label: '通用' }, { key: 'logs', label: '日志与更新' }]} />
         </div>
         {tab === 'logs' ? <LogsPanel {...props} /> : <GeneralPanel {...props} />}
       </div>
