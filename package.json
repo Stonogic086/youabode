@@ -1,6 +1,6 @@
 {
   "name": "youabode",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "YouAbode (筑由) — an embeddable physical-house engine and standalone WebUI console for AI personas",
   "private": true,
   "type": "module",
