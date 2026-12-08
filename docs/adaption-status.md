@@ -2,7 +2,7 @@
 
 本页汇总「筑由（youabode）」在各类机器人框架与聊天桥接插件上的真实适配进度，便于**普通用户查能不能直接装**、**开发者认领未适配平台**，也便于 **AI 编程助手快速判断当前平台该走现成插件还是按 [ADAPTION_GUIDE.md](../ADAPTION_GUIDE.md) 现场接线**。
 
-> **最新改动(26-12-08)**：AstrBot 插件 `youabode_astrbot v0.1.4` 与主仓 `v0.2.3` 已落地[开箱即用适配标准](./turnkey-adaption-standard.md)（含托管版本检测、平滑切换与自动回滚），兼容 `youabode >=0.2.0, <0.3.0`。
+> **最新改动(26-12-08)**：AstrBot 插件 `youabode_astrbot v0.1.4` 与主仓 `v0.2.3` 已落地[开箱即用适配标准](./turnkey-adaption-standard.md)（含托管版本检测、平滑切换与自动回滚），兼容 `youabode >=0.2.3, <0.3.0`。
 > 欢迎在 [Issue](https://github.com/Stonogic086/youabode/issues) 或 PR 登记其他平台的实测。
 
 ---
@@ -58,7 +58,7 @@
 
 | 平台 / 桥接插件 | 状态 | 目标版本 | 适配形态与宿主改动 | 核心能力 (`L0` / `Cmd` / `Move` / `L2`) | 可选扩展 | 仓库 / Issue | 最后验证 |
 |---|---|---|---|---|---|---|---|
-| **AstrBot** | ![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534) | AstrBot `>= 4.26.1`<br>插件 `v0.1.4`<br>Node.js `>= 22.19 / >= 24.0`<br>youabode `>=0.2.0, <0.3.0` | 独立 Star 插件（Python），`0 宿主改动` | ✅ / ✅ / ✅ / ✅ | `面板嵌入` | [youabode_astrbot](https://github.com/Stonogic086/youabode_astrbot) | 2026-12-08 |
+| **AstrBot** | ![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534) | AstrBot `>= 4.26.1`<br>Node.js `>= 22.19 / >= 24.0`<br>youabode `>=0.2.3, <0.3.0` | 独立 Star 插件（Python），`0 宿主改动` | ✅ / ✅ / ✅ / ✅ | `面板嵌入` | [youabode_astrbot](https://github.com/Stonogic086/youabode_astrbot) | 2026-12-08 |
 
 ### 优先关注队列（尚未登记实测，欢迎认领）
 
@@ -82,9 +82,9 @@
 
 ---
 
-### AstrBot（`youabode_astrbot`）
+### AstrBot（[`youabode_astrbot`](https://github.com/Stonogic086/youabode_astrbot)）
 
-- **目标版本**：AstrBot `>= 4.26.1` / 插件 `youabode_astrbot v0.1.4` / Node.js `^22.19.0 || >=24.0.0` / youabode `>=0.2.0, <0.3.0`（完整侧栏更新界面需 `>=0.2.3`，旧版自动展示精简升级条）
+- **目标版本**：AstrBot `>= 4.26.1` / Node.js `^22.19.0 || >=24.0.0` / youabode `>=0.2.3, <0.3.0`
 - **适配形态**：独立 Star 插件（Python，纯 HTTP 调 Sidecar；支持默认内置托管与显式外接双模式，遵循[开箱即用适配标准](./turnkey-adaption-standard.md)）
 - **当前状态**：![开箱可用](https://img.shields.io/badge/%E5%BC%80%E7%AE%B1%E5%8F%AF%E7%94%A8-166534)
 - **能力实测**：`L0` ✅（`snapshot`） | `Cmd` ✅ | `Move` ✅ | `L2` ✅ | 可选扩展：`面板嵌入`
